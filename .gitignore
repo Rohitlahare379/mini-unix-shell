@@ -9,3 +9,5 @@ test.txt
 empty.txt
 
 .DS_Store
+out/
+sources.txt
