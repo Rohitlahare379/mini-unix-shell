@@ -1,0 +1,11 @@
+target/
+*.class
+
+a.txt
+b.txt
+x.txt
+y.txt
+test.txt
+empty.txt
+
+.DS_Store
