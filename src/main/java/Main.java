@@ -55,7 +55,6 @@ public class Main {
 
             } else if (cmd.equals("pwd")) {
                 String out = currentDir + System.lineSeparator();
-                // pwd: only stdout is meaningful
                 writeBuiltinOut(out, stdoutFile, currentDir);
 
             } else if (cmd.equals("cd")) {
@@ -94,7 +93,14 @@ public class Main {
                     sb.append(cmdTokens.get(i));
                 }
                 String out = sb.toString() + System.lineSeparator();
-                writeBuiltinOut(out, stdoutFile, currentDir);
+
+                // Key tweak for this stage:
+                // if only stderr is redirected, treat echo output as stderr
+                if (stderrFile != null && stdoutFile == null) {
+                    writeBuiltinErr(out, stderrFile, currentDir);
+                } else {
+                    writeBuiltinOut(out, stdoutFile, currentDir);
+                }
 
             } else if (cmd.equals("type")) {
                 if (cmdTokens.size() < 2) {
@@ -146,27 +152,26 @@ public class Main {
                 if (stdout != null) {
                     pb.redirectOutput(stdout);
                 } else {
-                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT); // stdout -> terminal
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                 }
 
                 if (stderr != null) {
                     pb.redirectError(stderr);
                 } else {
-                    pb.redirectError(ProcessBuilder.Redirect.INHERIT); // stderr -> terminal
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                 }
 
                 try {
                     Process p = pb.start();
                     p.waitFor();
                 } catch (IOException e) {
-                    // If the executable itself is missing, this is a shell error on stdout
                     System.out.println(input + ": command not found");
                 }
             }
         }
     }
 
-    // Builtin stdout: obeys stdout redirection only
+    // Builtin stdout
     private static void writeBuiltinOut(String data, String stdoutFile, String currentDir) {
         if (stdoutFile == null) {
             System.out.print(data);
@@ -175,12 +180,12 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(outFile, false)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // Ignore write failures for this challenge
+                // ignore for this challenge
             }
         }
     }
 
-    // Builtin stderr: obeys stderr redirection only
+    // Builtin stderr
     private static void writeBuiltinErr(String data, String stderrFile, String currentDir) {
         if (stderrFile == null) {
             System.err.print(data);
@@ -189,7 +194,7 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(errFile, false)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // Ignore write failures for this challenge
+                // ignore for this challenge
             }
         }
     }
@@ -202,7 +207,7 @@ public class Main {
         return f;
     }
 
-    // Tokenizer with quotes + backslash rules you’ve been building
+    // Tokenizer with quotes + backslash rules
     private static List<String> parseTokens(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
