@@ -56,10 +56,14 @@ public class Main {
             } else if (cmd.equals("pwd")) {
                 String out = currentDir + System.lineSeparator();
                 writeBuiltinOut(out, stdoutFile, currentDir);
+                // If only stderr redirection is present, still create the empty file
+                createEmptyIfNeeded(stderrFile, currentDir);
 
             } else if (cmd.equals("cd")) {
                 String arg = cmdTokens.size() >= 2 ? cmdTokens.get(1) : "";
                 if (arg.isEmpty()) {
+                    // no-op, but still create empty stderr file if requested
+                    createEmptyIfNeeded(stderrFile, currentDir);
                     continue;
                 }
 
@@ -67,6 +71,7 @@ public class Main {
                 if (arg.equals("~")) {
                     String home = System.getenv("HOME");
                     if (home == null || home.isEmpty()) {
+                        createEmptyIfNeeded(stderrFile, currentDir);
                         continue;
                     }
                     pathToUse = home;
@@ -81,6 +86,8 @@ public class Main {
 
                 if (target.exists() && target.isDirectory()) {
                     currentDir = target.getCanonicalPath();
+                    // success: still ensure empty stderr file exists if 2> was used
+                    createEmptyIfNeeded(stderrFile, currentDir);
                 } else {
                     String err = "cd: " + arg + ": No such file or directory" + System.lineSeparator();
                     writeBuiltinErr(err, stderrFile, currentDir);
@@ -94,11 +101,14 @@ public class Main {
                 }
                 String out = sb.toString() + System.lineSeparator();
 
-                // echo is stdout-only; 2> does not affect it
+                // echo always writes to stdout
                 writeBuiltinOut(out, stdoutFile, currentDir);
+                // but if 2> was present, file must still be created (even if empty)
+                createEmptyIfNeeded(stderrFile, currentDir);
 
             } else if (cmd.equals("type")) {
                 if (cmdTokens.size() < 2) {
+                    createEmptyIfNeeded(stderrFile, currentDir);
                     continue;
                 }
                 String name = cmdTokens.get(1);
@@ -135,6 +145,7 @@ public class Main {
                 }
 
                 writeBuiltinOut(out, stdoutFile, currentDir);
+                createEmptyIfNeeded(stderrFile, currentDir);
 
             } else {
                 // External command
@@ -147,26 +158,29 @@ public class Main {
                 if (stdout != null) {
                     pb.redirectOutput(stdout);                       // stdout → file
                 } else {
-                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT); // stdout → terminal
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                 }
 
                 if (stderr != null) {
                     pb.redirectError(stderr);                        // stderr → file
                 } else {
-                    pb.redirectError(ProcessBuilder.Redirect.INHERIT); // stderr → terminal
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                 }
 
                 try {
                     Process p = pb.start();
                     p.waitFor();
                 } catch (IOException e) {
+                    // shell error goes to stdout (like earlier stages)
                     System.out.println(input + ": command not found");
+                    // still create empty stderr file if 2> was used
+                    createEmptyIfNeeded(stderrFile, currentDir);
                 }
             }
         }
     }
 
-    // Builtin stdout (used by pwd, echo, type)
+    // Builtin stdout
     private static void writeBuiltinOut(String data, String stdoutFile, String currentDir) {
         if (stdoutFile == null) {
             System.out.print(data);
@@ -175,12 +189,12 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(outFile, false)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // Ignore write failures for this challenge
+                // ignore for this challenge
             }
         }
     }
 
-    // Builtin stderr (used by cd errors)
+    // Builtin stderr
     private static void writeBuiltinErr(String data, String stderrFile, String currentDir) {
         if (stderrFile == null) {
             System.err.print(data);
@@ -189,8 +203,20 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(errFile, false)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // Ignore write failures for this challenge
+                // ignore for this challenge
             }
+        }
+    }
+
+    // Ensure the file for 2> exists, even if we don't write anything to it
+    private static void createEmptyIfNeeded(String stderrFile, String currentDir) {
+        if (stderrFile == null) return;
+        File f = resolvePath(currentDir, stderrFile);
+        if (f.exists()) return;
+        try (FileOutputStream fos = new FileOutputStream(f, false)) {
+            // create empty file
+        } catch (IOException e) {
+            // ignore for this challenge
         }
     }
 
@@ -202,7 +228,7 @@ public class Main {
         return f;
     }
 
-    // Tokenizer with all quoting + backslash rules you implemented
+    // Tokenizer with quoting + backslash rules
     private static List<String> parseTokens(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
