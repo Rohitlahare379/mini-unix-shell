@@ -6,20 +6,20 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class Main {
 
     private static String currentDir;
     private static final String[] BUILTIN_COMPLETE = new String[]{"echo", "exit"};
 
-    // State to distinguish first vs second Tab for multiple matches
     private static String lastCompletionPrefix = null;
     private static boolean lastHadMultiple = false;
 
     public static void main(String[] args) throws Exception {
         currentDir = System.getProperty("user.dir");
-
         setTerminalRawMode();
 
         BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
@@ -29,19 +29,14 @@ public class Main {
 
         while (true) {
             int ch = reader.read();
-            if (ch == -1) {
-                break; // EOF
-            }
+            if (ch == -1) break;
 
             char c = (char) ch;
 
             if (c == '\n' || c == '\r') {
-                // Enter
                 System.out.print("\r\n");
                 String input = lineBuf.toString();
                 lineBuf.setLength(0);
-
-                // Reset completion state
                 lastCompletionPrefix = null;
                 lastHadMultiple = false;
 
@@ -54,7 +49,6 @@ public class Main {
             } else if (c == '\t') {
                 handleTab(lineBuf);
             } else if (c == 127 || c == 8) {
-                // Backspace
                 if (lineBuf.length() > 0) {
                     lineBuf.setLength(lineBuf.length() - 1);
                     System.out.print("\b \b");
@@ -62,7 +56,6 @@ public class Main {
                 lastCompletionPrefix = null;
                 lastHadMultiple = false;
             } else {
-                // Normal char
                 lineBuf.append(c);
                 System.out.print(c);
                 lastCompletionPrefix = null;
@@ -77,16 +70,14 @@ public class Main {
             Process p = Runtime.getRuntime().exec(cmd);
             p.waitFor();
         } catch (Exception e) {
-            // ignore in this environment
         }
     }
 
     private static void handleTab(StringBuilder lineBuf) {
         String line = lineBuf.toString();
-
         int firstSpace = line.indexOf(' ');
-        String prefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
-        String suffix = (firstSpace == -1) ? "" : line.substring(firstSpace); // includes leading space if any
+        String prefix = firstSpace == -1 ? line : line.substring(0, firstSpace);
+        String suffix = firstSpace == -1 ? "" : line.substring(firstSpace);
 
         if (prefix.isEmpty()) {
             System.out.print('\u0007');
@@ -95,50 +86,35 @@ public class Main {
 
         CompletionResult result = completeCommand(prefix);
         List<String> matches = result.matches;
-        String single = result.singleCompletion;
-        boolean isBuiltinSingle = result.isBuiltinSingle;
 
         if (matches.isEmpty()) {
-            // No matches
             System.out.print('\u0007');
             lastCompletionPrefix = null;
             lastHadMultiple = false;
             return;
         }
 
-        if (single != null) {
-            // Exactly one match: builtin or executable
-            // Replace only the command word; preserve arguments; ensure a trailing space iff no args.
-            String trimmedSuffix = suffix.trim();
-            String completedLine;
-            if (trimmedSuffix.isEmpty()) {
-                completedLine = single + " ";
-            } else {
-                completedLine = single + " " + trimmedSuffix;
-            }
+        if (matches.size() == 1) {
+            String completed = matches.get(0);
+            String rest = suffix.trim();
+            String newLine = rest.isEmpty() ? completed + " " : completed + " " + rest;
 
-            if (!completedLine.equals(line)) {
-                System.out.print("\r$ " + completedLine);
-                lineBuf.setLength(0);
-                lineBuf.append(completedLine);
-            }
+            System.out.print("\r$ " + newLine);
+            lineBuf.setLength(0);
+            lineBuf.append(newLine);
 
-            // Reset multi‑match state
             lastCompletionPrefix = null;
             lastHadMultiple = false;
             return;
         }
 
-        // Multiple matches
         if (!prefix.equals(lastCompletionPrefix) || !lastHadMultiple) {
-            // First Tab for this prefix: bell only
             System.out.print('\u0007');
             lastCompletionPrefix = prefix;
             lastHadMultiple = true;
             return;
         }
 
-        // Second Tab for same prefix: print matches then restore prompt + original input
         System.out.print("\r\n");
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < matches.size(); i++) {
@@ -151,69 +127,37 @@ public class Main {
         System.out.print("$ " + restored);
         lineBuf.setLength(0);
         lineBuf.append(restored);
-        // keep lastCompletionPrefix/lastHadMultiple as is (spec only cares about this two‑press behavior)
     }
 
     private static class CompletionResult {
-        String singleCompletion;
-        boolean isBuiltinSingle;
         List<String> matches;
-
-        CompletionResult(String singleCompletion, boolean isBuiltinSingle, List<String> matches) {
-            this.singleCompletion = singleCompletion;
-            this.isBuiltinSingle = isBuiltinSingle;
+        CompletionResult(List<String> matches) {
             this.matches = matches;
         }
     }
 
-    // 1. Collect builtin matches.
-    // 2. Collect executable matches from PATH.
-    // 3. If total matches == 1 -> singleCompletion.
-    //    If > 1 -> multiple matches only.
     private static CompletionResult completeCommand(String prefix) {
-        List<String> matches = new ArrayList<>();
-        boolean builtinMatch = false;
+        Set<String> all = new HashSet<>();
 
-        // Builtins first
         for (String b : BUILTIN_COMPLETE) {
             if (b.startsWith(prefix)) {
-                matches.add(b);
-                builtinMatch = true; // at least one builtin match
+                all.add(b);
             }
         }
 
-        // Executables
-        List<String> exeMatches = findExecutableMatches(prefix);
-        matches.addAll(exeMatches);
-
-        if (matches.isEmpty()) {
-            return new CompletionResult(null, false, matches);
+        for (String exe : findExecutableMatches(prefix)) {
+            all.add(exe);
         }
 
+        List<String> matches = new ArrayList<>(all);
         Collections.sort(matches);
-
-        if (matches.size() == 1) {
-            String only = matches.get(0);
-            boolean isBuiltin = false;
-            for (String b : BUILTIN_COMPLETE) {
-                if (b.equals(only)) {
-                    isBuiltin = true;
-                    break;
-                }
-            }
-            return new CompletionResult(only, isBuiltin, matches);
-        }
-
-        // Multiple matches
-        return new CompletionResult(null, false, matches);
+        return new CompletionResult(matches);
     }
 
     private static List<String> findExecutableMatches(String prefix) {
         List<String> matches = new ArrayList<>();
         String pathEnv = System.getenv("PATH");
-        if (pathEnv == null || pathEnv.isEmpty()) {
-            return matches;
-        }
+        if (pathEnv == null || pathEnv.isEmpty()) return matches;
 
         String[] dirs = pathEnv.split(File.pathSeparator);
         for (String dir : dirs) {
@@ -226,8 +170,7 @@ public class Main {
 
             for (File f : files) {
                 String name = f.getName();
-                if (!name.startsWith(prefix)) continue;
-                if (f.isFile() && f.canExecute()) {
+                if (name.startsWith(prefix) && f.isFile() && f.canExecute()) {
                     matches.add(name);
                 }
             }
@@ -238,11 +181,8 @@ public class Main {
 
     private static boolean executeCommand(String input) throws Exception {
         List<String> tokens = parseTokens(input);
-        if (tokens.isEmpty()) {
-            return false;
-        }
+        if (tokens.isEmpty()) return false;
 
-        // Redirections: >, 1>, >>, 1>>, 2>, 2>>
         String stdoutFile = null;
         boolean stdoutAppend = false;
         String stderrFile = null;
@@ -251,7 +191,6 @@ public class Main {
 
         for (int i = 0; i < tokens.size(); i++) {
             String t = tokens.get(i);
-
             if (t.equals(">") || t.equals("1>")) {
                 if (i + 1 < tokens.size()) {
                     stdoutFile = tokens.get(i + 1);
@@ -281,20 +220,16 @@ public class Main {
             }
         }
 
-        if (cmdTokens.isEmpty()) {
-            return false;
-        }
+        if (cmdTokens.isEmpty()) return false;
 
         String cmd = cmdTokens.get(0);
 
         if (cmd.equals("exit")) {
             return true;
-
         } else if (cmd.equals("pwd")) {
             String out = currentDir + System.lineSeparator();
             writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
             createEmptyIfNeeded(stderrFile, currentDir);
-
         } else if (cmd.equals("cd")) {
             String arg = cmdTokens.size() >= 2 ? cmdTokens.get(1) : "";
             if (arg.isEmpty()) {
@@ -302,16 +237,10 @@ public class Main {
                 return false;
             }
 
-            String pathToUse;
-            if (arg.equals("~")) {
-                String home = System.getenv("HOME");
-                if (home == null || home.isEmpty()) {
-                    createEmptyIfNeeded(stderrFile, currentDir);
-                    return false;
-                }
-                pathToUse = home;
-            } else {
-                pathToUse = arg;
+            String pathToUse = arg.equals("~") ? System.getenv("HOME") : arg;
+            if (pathToUse == null || pathToUse.isEmpty()) {
+                createEmptyIfNeeded(stderrFile, currentDir);
+                return false;
             }
 
             File target = new File(pathToUse);
@@ -326,7 +255,6 @@ public class Main {
                 String err = "cd: " + arg + ": No such file or directory" + System.lineSeparator();
                 writeBuiltinErr(err, stderrFile, stderrAppend, currentDir);
             }
-
         } else if (cmd.equals("echo")) {
             StringBuilder sb = new StringBuilder();
             for (int i = 1; i < cmdTokens.size(); i++) {
@@ -336,7 +264,6 @@ public class Main {
             String out = sb.toString() + System.lineSeparator();
             writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
             createEmptyIfNeeded(stderrFile, currentDir);
-
         } else if (cmd.equals("type")) {
             if (cmdTokens.size() < 2) {
                 createEmptyIfNeeded(stderrFile, currentDir);
@@ -345,9 +272,7 @@ public class Main {
             String name = cmdTokens.get(1);
             String out;
 
-            if (name.equals("echo") || name.equals("exit") ||
-                name.equals("type") || name.equals("pwd") ||
-                name.equals("cd")) {
+            if (isBuiltin(name)) {
                 out = name + " is a shell builtin" + System.lineSeparator();
             } else {
                 String pathEnv = System.getenv("PATH");
@@ -355,12 +280,10 @@ public class Main {
                 StringBuilder sb = new StringBuilder();
 
                 if (pathEnv != null) {
-                    String[] dirs = pathEnv.split(File.pathSeparator);
-                    for (String dir : dirs) {
+                    for (String dir : pathEnv.split(File.pathSeparator)) {
                         File f = new File(dir, name);
                         if (f.exists() && f.canExecute()) {
-                            sb.append(name).append(" is ")
-                              .append(f.getPath()).append(System.lineSeparator());
+                            sb.append(name).append(" is ").append(f.getPath()).append(System.lineSeparator());
                             found = true;
                             break;
                         }
@@ -368,8 +291,7 @@ public class Main {
                 }
 
                 if (!found) {
-                    sb.append(name).append(": not found")
-                      .append(System.lineSeparator());
+                    sb.append(name).append(": not found").append(System.lineSeparator());
                 }
 
                 out = sb.toString();
@@ -377,9 +299,7 @@ public class Main {
 
             writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
             createEmptyIfNeeded(stderrFile, currentDir);
-
         } else {
-            // External command
             ProcessBuilder pb = new ProcessBuilder(cmdTokens);
             pb.directory(new File(currentDir));
 
@@ -387,21 +307,15 @@ public class Main {
             File stderr = stderrFile != null ? resolvePath(currentDir, stderrFile) : null;
 
             if (stdout != null) {
-                if (stdoutAppend) {
-                    pb.redirectOutput(ProcessBuilder.Redirect.appendTo(stdout));
-                } else {
-                    pb.redirectOutput(stdout);
-                }
+                if (stdoutAppend) pb.redirectOutput(ProcessBuilder.Redirect.appendTo(stdout));
+                else pb.redirectOutput(stdout);
             } else {
                 pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
             }
 
             if (stderr != null) {
-                if (stderrAppend) {
-                    pb.redirectError(ProcessBuilder.Redirect.appendTo(stderr));
-                } else {
-                    pb.redirectError(stderr);
-                }
+                if (stderrAppend) pb.redirectError(ProcessBuilder.Redirect.appendTo(stderr));
+                else pb.redirectError(stderr);
             } else {
                 pb.redirectError(ProcessBuilder.Redirect.INHERIT);
             }
@@ -418,6 +332,13 @@ public class Main {
         return false;
     }
 
+    private static boolean isBuiltin(String name) {
+        for (String b : BUILTIN_COMPLETE) {
+            if (b.equals(name)) return true;
+        }
+        return name.equals("type") || name.equals("pwd") || name.equals("cd");
+    }
+
     private static void writeBuiltinOut(String data, String stdoutFile, boolean append, String currentDir) {
         if (stdoutFile == null) {
             System.out.print(data);
@@ -426,7 +347,6 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(outFile, append)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // ignore
             }
         }
     }
@@ -439,7 +359,6 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(errFile, append)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // ignore
             }
         }
     }
@@ -449,9 +368,7 @@ public class Main {
         File f = resolvePath(currentDir, stderrFile);
         if (f.exists()) return;
         try (FileOutputStream fos = new FileOutputStream(f, false)) {
-            // create empty
         } catch (IOException e) {
-            // ignore
         }
     }
 
@@ -473,11 +390,8 @@ public class Main {
             char c = line.charAt(i);
 
             if (inSingle) {
-                if (c == '\'') {
-                    inSingle = false;
-                } else {
-                    current.append(c);
-                }
+                if (c == '\'') inSingle = false;
+                else current.append(c);
             } else if (inDouble) {
                 if (c == '"') {
                     inDouble = false;
@@ -498,10 +412,7 @@ public class Main {
                 }
             } else {
                 if (c == '\\') {
-                    if (i + 1 < line.length()) {
-                        char next = line.charAt(++i);
-                        current.append(next);
-                    }
+                    if (i + 1 < line.length()) current.append(line.charAt(++i));
                 } else if (c == '\'') {
                     inSingle = true;
                 } else if (c == '"') {
@@ -517,10 +428,7 @@ public class Main {
             }
         }
 
-        if (current.length() > 0) {
-            tokens.add(current.toString());
-        }
-
+        if (current.length() > 0) tokens.add(current.toString());
         return tokens;
     }
 }
