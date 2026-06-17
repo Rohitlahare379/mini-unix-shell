@@ -21,22 +21,29 @@ public class Main {
                 continue;
             }
 
-            // Detect redirection: ">" or "1>"
-            String outputFile = null;
+            // Detect redirections
+            String stdoutFile = null;
+            String stderrFile = null;
             List<String> cmdTokens = new ArrayList<>();
+
             for (int i = 0; i < tokens.size(); i++) {
                 String t = tokens.get(i);
+
                 if (t.equals(">") || t.equals("1>")) {
                     if (i + 1 < tokens.size()) {
-                        outputFile = tokens.get(i + 1);
+                        stdoutFile = tokens.get(i + 1);
                     }
-                    break;
+                    i++; // skip filename
+                } else if (t.equals("2>")) {
+                    if (i + 1 < tokens.size()) {
+                        stderrFile = tokens.get(i + 1);
+                    }
+                    i++; // skip filename
                 } else {
                     cmdTokens.add(t);
                 }
             }
 
-            // If we found redirection, cmdTokens already excludes ">" and filename
             if (cmdTokens.isEmpty()) {
                 continue;
             }
@@ -48,7 +55,8 @@ public class Main {
 
             } else if (cmd.equals("pwd")) {
                 String out = currentDir + System.lineSeparator();
-                writeOutput(out, outputFile, currentDir);
+                // pwd: only stdout is meaningful
+                writeBuiltinOut(out, stdoutFile, currentDir);
 
             } else if (cmd.equals("cd")) {
                 String arg = cmdTokens.size() >= 2 ? cmdTokens.get(1) : "";
@@ -76,8 +84,7 @@ public class Main {
                     currentDir = target.getCanonicalPath();
                 } else {
                     String err = "cd: " + arg + ": No such file or directory" + System.lineSeparator();
-                    // cd errors should go to stderr, not redirected file
-                    System.err.print(err);
+                    writeBuiltinErr(err, stderrFile, currentDir);
                 }
 
             } else if (cmd.equals("echo")) {
@@ -87,7 +94,7 @@ public class Main {
                     sb.append(cmdTokens.get(i));
                 }
                 String out = sb.toString() + System.lineSeparator();
-                writeOutput(out, outputFile, currentDir);
+                writeBuiltinOut(out, stdoutFile, currentDir);
 
             } else if (cmd.equals("type")) {
                 if (cmdTokens.size() < 2) {
@@ -110,7 +117,8 @@ public class Main {
                         for (String dir : dirs) {
                             File f = new File(dir, name);
                             if (f.exists() && f.canExecute()) {
-                                sb.append(name).append(" is ").append(f.getPath()).append(System.lineSeparator());
+                                sb.append(name).append(" is ")
+                                  .append(f.getPath()).append(System.lineSeparator());
                                 found = true;
                                 break;
                             }
@@ -118,52 +126,70 @@ public class Main {
                     }
 
                     if (!found) {
-                        sb.append(name).append(": not found").append(System.lineSeparator());
+                        sb.append(name).append(": not found")
+                          .append(System.lineSeparator());
                     }
 
                     out = sb.toString();
                 }
 
-                writeOutput(out, outputFile, currentDir);
+                writeBuiltinOut(out, stdoutFile, currentDir);
 
             } else {
                 // External command
                 ProcessBuilder pb = new ProcessBuilder(cmdTokens);
                 pb.directory(new File(currentDir));
-                pb.redirectError(ProcessBuilder.Redirect.INHERIT); // stderr stays on terminal
 
-                if (outputFile != null) {
-                    File outFile = resolvePath(currentDir, outputFile);
-                    pb.redirectOutput(outFile);                     // stdout -> file
-                    try {
-                        Process p = pb.start();
-                        p.waitFor();
-                    } catch (IOException e) {
-                        System.out.println(input + ": command not found");
-                    }
+                File stdout = stdoutFile != null ? resolvePath(currentDir, stdoutFile) : null;
+                File stderr = stderrFile != null ? resolvePath(currentDir, stderrFile) : null;
+
+                if (stdout != null) {
+                    pb.redirectOutput(stdout);
                 } else {
-                    pb.inheritIO();                                // stdout and stderr to terminal
-                    try {
-                        Process p = pb.start();
-                        p.waitFor();
-                    } catch (IOException e) {
-                        System.out.println(input + ": command not found");
-                    }
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT); // stdout -> terminal
+                }
+
+                if (stderr != null) {
+                    pb.redirectError(stderr);
+                } else {
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT); // stderr -> terminal
+                }
+
+                try {
+                    Process p = pb.start();
+                    p.waitFor();
+                } catch (IOException e) {
+                    // If the executable itself is missing, this is a shell error on stdout
+                    System.out.println(input + ": command not found");
                 }
             }
         }
     }
 
-    // Write builtin output: if outputFile is null, print to stdout; otherwise write to file in currentDir
-    private static void writeOutput(String data, String outputFile, String currentDir) {
-        if (outputFile == null) {
+    // Builtin stdout: obeys stdout redirection only
+    private static void writeBuiltinOut(String data, String stdoutFile, String currentDir) {
+        if (stdoutFile == null) {
             System.out.print(data);
         } else {
-            File outFile = resolvePath(currentDir, outputFile);
+            File outFile = resolvePath(currentDir, stdoutFile);
             try (FileOutputStream fos = new FileOutputStream(outFile, false)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // If writing fails, let the exception stay silent for this stage
+                // Ignore write failures for this challenge
+            }
+        }
+    }
+
+    // Builtin stderr: obeys stderr redirection only
+    private static void writeBuiltinErr(String data, String stderrFile, String currentDir) {
+        if (stderrFile == null) {
+            System.err.print(data);
+        } else {
+            File errFile = resolvePath(currentDir, stderrFile);
+            try (FileOutputStream fos = new FileOutputStream(errFile, false)) {
+                fos.write(data.getBytes(StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                // Ignore write failures for this challenge
             }
         }
     }
@@ -176,7 +202,7 @@ public class Main {
         return f;
     }
 
-    // Full tokenizer: single quotes, double quotes, backslash rules
+    // Tokenizer with quotes + backslash rules you’ve been building
     private static List<String> parseTokens(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
