@@ -93,20 +93,21 @@ public class Main {
     private static void handleTab(StringBuilder lineBuf) {
         String line = lineBuf.toString();
 
-        // Extract first word as prefix
+        // Extract first word as command prefix; rest is suffix (arguments)
         int firstSpace = line.indexOf(' ');
         String prefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
-        String suffix = (firstSpace == -1) ? "" : line.substring(firstSpace);
+        String suffix = (firstSpace == -1) ? "" : line.substring(firstSpace); // includes leading space
 
         if (prefix.isEmpty()) {
             System.out.print('\u0007');
             return;
         }
 
-        // Recalculate matches every time (simpler and fine for this challenge)
+        // Recalculate matches every time
         CompletionResult result = completeCommand(prefix);
         List<String> matches = result.matches;
         String singleCompletion = result.singleCompletion;
+        boolean isBuiltinSingle = result.isBuiltinSingle;
 
         if (matches.isEmpty()) {
             // No matches => bell, keep line
@@ -118,14 +119,34 @@ public class Main {
         }
 
         if (singleCompletion != null) {
-            // Single match: complete immediately (builtin or executable)
-            String completed = singleCompletion + " " + suffix.trim();
-            if (!completed.equals(line)) {
-                System.out.print("\r$ " + completed);
-                lineBuf.setLength(0);
-                lineBuf.append(completed);
+            // Single match: complete immediately
+            // For builtins, we should replace only the command word and preserve any existing suffix (arguments).
+            String completedLine;
+            if (isBuiltinSingle) {
+                // Keep suffix including its leading space (if any), but ensure a space after the command.
+                String trimmedSuffix = suffix.trim();
+                if (trimmedSuffix.isEmpty()) {
+                    completedLine = singleCompletion + " ";
+                } else {
+                    completedLine = singleCompletion + " " + trimmedSuffix;
+                }
+            } else {
+                // Executable: same behavior – replace prefix, keep args, and ensure trailing space if no args yet.
+                String trimmedSuffix = suffix.trim();
+                if (trimmedSuffix.isEmpty()) {
+                    completedLine = singleCompletion + " ";
+                } else {
+                    completedLine = singleCompletion + " " + trimmedSuffix;
+                }
             }
-            // Reset state (next Tab is a fresh cycle)
+
+            if (!completedLine.equals(line)) {
+                System.out.print("\r$ " + completedLine);
+                lineBuf.setLength(0);
+                lineBuf.append(completedLine);
+            }
+
+            // Reset state (next Tab is fresh)
             lastCompletionPrefix = null;
             lastMatches.clear();
             lastHadMultiple = false;
@@ -133,8 +154,8 @@ public class Main {
         }
 
         // Multiple matches
-        // If this is the first Tab for this prefix, just bell and store state.
         if (!prefix.equals(lastCompletionPrefix) || !lastHadMultiple) {
+            // First Tab for this prefix with multiple matches: bell only
             System.out.print('\u0007');
             lastCompletionPrefix = prefix;
             lastMatches = matches;
@@ -160,27 +181,29 @@ public class Main {
         lineBuf.setLength(0);
         lineBuf.append(restoredLine);
 
-        // Keep lastCompletionPrefix and lastMatches; next Tab could continue behavior if future stages require
+        // Keep lastCompletionPrefix and lastMatches; behavior matches spec for this stage.
     }
 
-    // Result holder for completion: either singleCompletion is set or matches has multiple entries
     private static class CompletionResult {
         String singleCompletion;
         List<String> matches;
+        boolean isBuiltinSingle;
 
-        CompletionResult(String singleCompletion, List<String> matches) {
+        CompletionResult(String singleCompletion, boolean isBuiltinSingle, List<String> matches) {
             this.singleCompletion = singleCompletion;
+            this.isBuiltinSingle = isBuiltinSingle;
             this.matches = matches;
         }
     }
 
     // Completion logic:
-    // - First check builtins.
-    // - Then look for executables in PATH.
-    // - If exactly one total match => singleCompletion.
-    // - If multiple matches => matches list (for bell/printing).
+    // - Check builtins first.
+    // - Then executables in PATH.
+    // - If exactly one total match => singleCompletion (+ whether it was builtin).
+    // - If multiple => matches list.
     private static CompletionResult completeCommand(String prefix) {
         List<String> allMatches = new ArrayList<>();
+        String builtinSingle = null;
 
         // Builtin matches
         for (String builtin : BUILTIN_COMPLETE) {
@@ -188,24 +211,34 @@ public class Main {
                 allMatches.add(builtin);
             }
         }
+        if (allMatches.size() == 1) {
+            builtinSingle = allMatches.get(0);
+        }
 
         // Executable matches
         List<String> exeMatches = findExecutableMatches(prefix);
         allMatches.addAll(exeMatches);
 
         if (allMatches.isEmpty()) {
-            return new CompletionResult(null, allMatches);
+            return new CompletionResult(null, false, allMatches);
         }
 
-        // Sort alphabetically for deterministic behavior (important when printing)
         Collections.sort(allMatches);
 
         if (allMatches.size() == 1) {
-            return new CompletionResult(allMatches.get(0), allMatches);
+            String only = allMatches.get(0);
+            boolean isBuiltin = false;
+            for (String b : BUILTIN_COMPLETE) {
+                if (b.equals(only)) {
+                    isBuiltin = true;
+                    break;
+                }
+            }
+            return new CompletionResult(only, isBuiltin, allMatches);
         }
 
         // Multiple matches
-        return new CompletionResult(null, allMatches);
+        return new CompletionResult(null, false, allMatches);
     }
 
     // Find executable names in PATH that start with given prefix
@@ -230,7 +263,6 @@ public class Main {
                 if (!name.startsWith(prefix)) {
                     continue;
                 }
-                // Must be executable and regular file
                 if (f.isFile() && f.canExecute()) {
                     matches.add(name);
                 }
