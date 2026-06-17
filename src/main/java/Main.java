@@ -21,7 +21,7 @@ public class Main {
                 continue;
             }
 
-            // Detect redirections
+            // Parse redirections: ">", "1>", "2>"
             String stdoutFile = null;
             String stderrFile = null;
             List<String> cmdTokens = new ArrayList<>();
@@ -94,7 +94,7 @@ public class Main {
                 }
                 String out = sb.toString() + System.lineSeparator();
 
-                // For this stage: echo always writes to stdout (even if 2> is present)
+                // echo is stdout-only; 2> does not affect it
                 writeBuiltinOut(out, stdoutFile, currentDir);
 
             } else if (cmd.equals("type")) {
@@ -145,15 +145,15 @@ public class Main {
                 File stderr = stderrFile != null ? resolvePath(currentDir, stderrFile) : null;
 
                 if (stdout != null) {
-                    pb.redirectOutput(stdout);                       // stdout -> file
+                    pb.redirectOutput(stdout);                       // stdout → file
                 } else {
-                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT); // stdout → terminal
                 }
 
                 if (stderr != null) {
-                    pb.redirectError(stderr);                        // stderr -> file
+                    pb.redirectError(stderr);                        // stderr → file
                 } else {
-                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT); // stderr → terminal
                 }
 
                 try {
@@ -166,7 +166,7 @@ public class Main {
         }
     }
 
-    // Builtin stdout
+    // Builtin stdout (used by pwd, echo, type)
     private static void writeBuiltinOut(String data, String stdoutFile, String currentDir) {
         if (stdoutFile == null) {
             System.out.print(data);
@@ -175,12 +175,12 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(outFile, false)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // ignore for this challenge
+                // Ignore write failures for this challenge
             }
         }
     }
 
-    // Builtin stderr
+    // Builtin stderr (used by cd errors)
     private static void writeBuiltinErr(String data, String stderrFile, String currentDir) {
         if (stderrFile == null) {
             System.err.print(data);
@@ -189,7 +189,7 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(errFile, false)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // ignore for this challenge
+                // Ignore write failures for this challenge
             }
         }
     }
@@ -202,7 +202,7 @@ public class Main {
         return f;
     }
 
-    // Tokenizer with quotes + backslash rules
+    // Tokenizer with all quoting + backslash rules you implemented
     private static List<String> parseTokens(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
