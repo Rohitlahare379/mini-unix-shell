@@ -45,8 +45,8 @@ public class Main {
 
                 System.out.print("$ ");
             } else if (c == '\t') {
-                // Tab: builtin completion for echo/exit
-                String completed = completeBuiltin(lineBuf.toString());
+                // Tab: completion
+                String completed = completeCommand(lineBuf.toString());
                 if (completed == null) {
                     // No completion, ring bell but keep line unchanged
                     System.out.print('\u0007');
@@ -80,10 +80,14 @@ public class Main {
         }
     }
 
-    // Return:
-    // - completed line string when there is a match
-    // - null if there is no match (so caller can ring bell)
-    private static String completeBuiltin(String line) {
+    // High-level completion:
+    // 1. Try builtin completion (echo/exit).
+    // 2. If no builtin match, try PATH executables.
+    // Returns:
+    // - completed line string when there is a single match
+    // - null if there is no match (caller will ring bell)
+    private static String completeCommand(String line) {
+        // First word is the command, rest is suffix
         int firstSpace = line.indexOf(' ');
         String prefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
         String suffix = (firstSpace == -1) ? "" : line.substring(firstSpace);
@@ -92,19 +96,59 @@ public class Main {
             return null;
         }
 
-        String match = null;
+        // 1) Builtin completion
+        String builtinMatch = null;
         for (String builtin : BUILTIN_COMPLETE) {
             if (builtin.startsWith(prefix)) {
-                match = builtin;
-                break;
+                builtinMatch = builtin;
+                break; // single match or first match is fine for this stage
             }
         }
-        if (match == null) {
-            return null;
+        if (builtinMatch != null) {
+            return builtinMatch + " " + suffix.trim();
         }
 
-        // Complete first word + space; keep any suffix trimmed
-        return match + " " + suffix.trim();
+        // 2) Executable completion from PATH
+        List<String> exeMatches = findExecutableMatches(prefix);
+        if (exeMatches.size() == 1) {
+            String m = exeMatches.get(0);
+            return m + " " + suffix.trim();
+        }
+
+        // No match or multiple matches (later stages handle multiple)
+        return null;
+    }
+
+    // Find executable names in PATH that start with given prefix
+    private static List<String> findExecutableMatches(String prefix) {
+        List<String> matches = new ArrayList<>();
+        String pathEnv = System.getenv("PATH");
+        if (pathEnv == null || pathEnv.isEmpty()) {
+            return matches;
+        }
+
+        String[] dirs = pathEnv.split(File.pathSeparator);
+        for (String dir : dirs) {
+            if (dir.isEmpty()) continue;
+            File d = new File(dir);
+            if (!d.exists() || !d.isDirectory()) continue;
+
+            File[] files = d.listFiles();
+            if (files == null) continue;
+
+            for (File f : files) {
+                String name = f.getName();
+                if (!name.startsWith(prefix)) {
+                    continue;
+                }
+                // Must be executable and regular file
+                if (f.isFile() && f.canExecute()) {
+                    matches.add(name);
+                }
+            }
+        }
+
+        return matches;
     }
 
     private static boolean executeCommand(String input) throws Exception {
