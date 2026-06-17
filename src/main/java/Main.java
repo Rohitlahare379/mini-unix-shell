@@ -432,3 +432,102 @@ public class Main {
         return tokens;
     }
 }
+private static void handleTab(StringBuilder lineBuf) {
+    String line = lineBuf.toString();
+
+    int firstSpace = line.indexOf(' ');
+    String prefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
+    String suffix = (firstSpace == -1) ? "" : line.substring(firstSpace);
+
+    if (prefix.isEmpty()) {
+        System.out.print('\u0007');
+        return;
+    }
+
+    List<String> matches = completeCommand(prefix).matches;
+
+    if (matches.isEmpty()) {
+        System.out.print('\u0007');
+        lastCompletionPrefix = null;
+        lastHadMultiple = false;
+        return;
+    }
+
+    String completion = longestCommonPrefix(matches);
+
+    if (matches.size() == 1) {
+        String newLine = completion + " " + suffix.trim();
+        System.out.print("\r$ " + newLine);
+        lineBuf.setLength(0);
+        lineBuf.append(newLine);
+        lastCompletionPrefix = null;
+        lastHadMultiple = false;
+        return;
+    }
+
+    if (completion.length() > prefix.length()) {
+        String newLine = completion + suffix;
+        System.out.print("\r$ " + newLine);
+        lineBuf.setLength(0);
+        lineBuf.append(newLine);
+        lastCompletionPrefix = completion;
+        lastHadMultiple = true;
+        return;
+    }
+
+    if (!prefix.equals(lastCompletionPrefix) || !lastHadMultiple) {
+        System.out.print('\u0007');
+        lastCompletionPrefix = prefix;
+        lastHadMultiple = true;
+        return;
+    }
+
+    System.out.print("\r\n");
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < matches.size(); i++) {
+        if (i > 0) sb.append("  ");
+        sb.append(matches.get(i));
+    }
+    System.out.println(sb.toString());
+
+    String restored = prefix + suffix;
+    System.out.print("$ " + restored);
+    lineBuf.setLength(0);
+    lineBuf.append(restored);
+}
+private static class CompletionResult {
+    List<String> matches;
+    CompletionResult(List<String> matches) {
+        this.matches = matches;
+    }
+}
+
+private static CompletionResult completeCommand(String prefix) {
+    Set<String> all = new HashSet<>();
+
+    for (String b : BUILTIN_COMPLETE) {
+        if (b.startsWith(prefix)) {
+            all.add(b);
+        }
+    }
+
+    for (String exe : findExecutableMatches(prefix)) {
+        all.add(exe);
+    }
+
+    List<String> matches = new ArrayList<>(all);
+    Collections.sort(matches);
+    return new CompletionResult(matches);
+}
+
+private static String longestCommonPrefix(List<String> strings) {
+    if (strings.isEmpty()) return "";
+    String prefix = strings.get(0);
+    for (int i = 1; i < strings.size(); i++) {
+        while (!strings.get(i).startsWith(prefix)) {
+            if (prefix.isEmpty()) return "";
+            prefix = prefix.substring(0, prefix.length() - 1);
+        }
+    }
+    return prefix;
+}
