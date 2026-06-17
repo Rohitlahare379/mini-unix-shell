@@ -14,7 +14,6 @@ public class Main {
             System.out.print("$ ");
             String input = scanner.nextLine();
 
-            // Use our custom parser
             List<String> tokens = parseTokens(input);
             if (tokens.isEmpty()) {
                 continue;
@@ -31,7 +30,6 @@ public class Main {
             } else if (cmd.equals("cd")) {
                 String arg = tokens.size() >= 2 ? tokens.get(1) : "";
                 if (arg.isEmpty()) {
-                    // No-op for now (some shells go to HOME, but stage doesn’t require)
                     continue;
                 }
 
@@ -58,7 +56,6 @@ public class Main {
                 }
 
             } else if (cmd.equals("echo")) {
-                // Print everything after "echo" joined with spaces
                 StringBuilder sb = new StringBuilder();
                 for (int i = 1; i < tokens.size(); i++) {
                     if (i > 1) sb.append(" ");
@@ -99,7 +96,6 @@ public class Main {
                 }
 
             } else {
-                // External command (like `cat '/tmp/file name'`)
                 ProcessBuilder pb = new ProcessBuilder(tokens);
                 pb.directory(new File(currentDir));
                 pb.inheritIO();
@@ -114,34 +110,38 @@ public class Main {
         }
     }
 
-    // Single-quote aware tokenizer:
-    // - treats text inside '...' as literal (including spaces)
-    // - concatenates adjacent quoted and unquoted segments
+    // Single + double quote aware tokenizer
     private static List<String> parseTokens(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inSingle = false;
+        boolean inDouble = false;
 
         for (int i = 0; i < line.length(); i++) {
             char c = line.charAt(i);
 
             if (inSingle) {
                 if (c == '\'') {
-                    // closing quote
-                    inSingle = false;
+                    inSingle = false;     // close single quote
                 } else {
-                    current.append(c);
+                    current.append(c);    // everything literal
+                }
+            } else if (inDouble) {
+                if (c == '\"') {
+                    inDouble = false;     // close double quote
+                } else {
+                    current.append(c);    // for this stage, everything literal
                 }
             } else {
                 if (c == '\'') {
-                    // opening quote
                     inSingle = true;
+                } else if (c == '\"') {
+                    inDouble = true;
                 } else if (Character.isWhitespace(c)) {
                     if (current.length() > 0) {
                         tokens.add(current.toString());
                         current.setLength(0);
                     }
-                    // collapse whitespace
                 } else {
                     current.append(c);
                 }
