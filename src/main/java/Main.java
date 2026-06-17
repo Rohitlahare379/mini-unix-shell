@@ -21,8 +21,9 @@ public class Main {
                 continue;
             }
 
-            // Parse redirections: ">", "1>", "2>"
+            // Parse redirections: >, 1>, >>, 1>>, 2>
             String stdoutFile = null;
+            boolean stdoutAppend = false;
             String stderrFile = null;
             List<String> cmdTokens = new ArrayList<>();
 
@@ -32,6 +33,13 @@ public class Main {
                 if (t.equals(">") || t.equals("1>")) {
                     if (i + 1 < tokens.size()) {
                         stdoutFile = tokens.get(i + 1);
+                        stdoutAppend = false;
+                    }
+                    i++; // skip filename
+                } else if (t.equals(">>") || t.equals("1>>")) {
+                    if (i + 1 < tokens.size()) {
+                        stdoutFile = tokens.get(i + 1);
+                        stdoutAppend = true;
                     }
                     i++; // skip filename
                 } else if (t.equals("2>")) {
@@ -55,14 +63,12 @@ public class Main {
 
             } else if (cmd.equals("pwd")) {
                 String out = currentDir + System.lineSeparator();
-                writeBuiltinOut(out, stdoutFile, currentDir);
-                // If only stderr redirection is present, still create the empty file
+                writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
                 createEmptyIfNeeded(stderrFile, currentDir);
 
             } else if (cmd.equals("cd")) {
                 String arg = cmdTokens.size() >= 2 ? cmdTokens.get(1) : "";
                 if (arg.isEmpty()) {
-                    // no-op, but still create empty stderr file if requested
                     createEmptyIfNeeded(stderrFile, currentDir);
                     continue;
                 }
@@ -86,7 +92,6 @@ public class Main {
 
                 if (target.exists() && target.isDirectory()) {
                     currentDir = target.getCanonicalPath();
-                    // success: still ensure empty stderr file exists if 2> was used
                     createEmptyIfNeeded(stderrFile, currentDir);
                 } else {
                     String err = "cd: " + arg + ": No such file or directory" + System.lineSeparator();
@@ -101,9 +106,8 @@ public class Main {
                 }
                 String out = sb.toString() + System.lineSeparator();
 
-                // echo always writes to stdout
-                writeBuiltinOut(out, stdoutFile, currentDir);
-                // but if 2> was present, file must still be created (even if empty)
+                // echo: stdout only (append or overwrite)
+                writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
                 createEmptyIfNeeded(stderrFile, currentDir);
 
             } else if (cmd.equals("type")) {
@@ -144,7 +148,7 @@ public class Main {
                     out = sb.toString();
                 }
 
-                writeBuiltinOut(out, stdoutFile, currentDir);
+                writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
                 createEmptyIfNeeded(stderrFile, currentDir);
 
             } else {
@@ -156,13 +160,17 @@ public class Main {
                 File stderr = stderrFile != null ? resolvePath(currentDir, stderrFile) : null;
 
                 if (stdout != null) {
-                    pb.redirectOutput(stdout);                       // stdout → file
+                    if (stdoutAppend) {
+                        pb.redirectOutput(ProcessBuilder.Redirect.appendTo(stdout));
+                    } else {
+                        pb.redirectOutput(stdout);
+                    }
                 } else {
                     pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                 }
 
                 if (stderr != null) {
-                    pb.redirectError(stderr);                        // stderr → file
+                    pb.redirectError(stderr);
                 } else {
                     pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                 }
@@ -171,22 +179,20 @@ public class Main {
                     Process p = pb.start();
                     p.waitFor();
                 } catch (IOException e) {
-                    // shell error goes to stdout (like earlier stages)
                     System.out.println(input + ": command not found");
-                    // still create empty stderr file if 2> was used
                     createEmptyIfNeeded(stderrFile, currentDir);
                 }
             }
         }
     }
 
-    // Builtin stdout
-    private static void writeBuiltinOut(String data, String stdoutFile, String currentDir) {
+    // Builtin stdout: supports overwrite vs append
+    private static void writeBuiltinOut(String data, String stdoutFile, boolean append, String currentDir) {
         if (stdoutFile == null) {
             System.out.print(data);
         } else {
             File outFile = resolvePath(currentDir, stdoutFile);
-            try (FileOutputStream fos = new FileOutputStream(outFile, false)) {
+            try (FileOutputStream fos = new FileOutputStream(outFile, append)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
                 // ignore for this challenge
@@ -208,15 +214,15 @@ public class Main {
         }
     }
 
-    // Ensure the file for 2> exists, even if we don't write anything to it
+    // Ensure a 2> file exists even if we don't write to it
     private static void createEmptyIfNeeded(String stderrFile, String currentDir) {
         if (stderrFile == null) return;
         File f = resolvePath(currentDir, stderrFile);
         if (f.exists()) return;
         try (FileOutputStream fos = new FileOutputStream(f, false)) {
-            // create empty file
+            // empty file
         } catch (IOException e) {
-            // ignore for this challenge
+            // ignore
         }
     }
 
@@ -228,7 +234,7 @@ public class Main {
         return f;
     }
 
-    // Tokenizer with quoting + backslash rules
+    // Tokenizer with quotes + backslash rules
     private static List<String> parseTokens(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
