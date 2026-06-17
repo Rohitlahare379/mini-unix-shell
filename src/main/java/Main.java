@@ -110,7 +110,10 @@ public class Main {
         }
     }
 
-    // Single + double quotes + backslash outside quotes
+    // Quotes + backslash parsing:
+    // - Single quotes: everything literal, including backslash
+    // - Double quotes: everything literal for now (escaping handled in later stage)
+    // - Outside quotes: backslash escapes next char and removes the '\'
     private static List<String> parseTokens(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -122,20 +125,22 @@ public class Main {
 
             if (inSingle) {
                 if (c == '\'') {
-                    inSingle = false;
+                    inSingle = false;     // end of single-quoted segment
                 } else {
+                    // STAGE: Backslash within single quotes — backslash is literal here
                     current.append(c);
                 }
             } else if (inDouble) {
                 if (c == '\"') {
-                    inDouble = false;
+                    inDouble = false;     // end of double-quoted segment
                 } else {
+                    // For now, everything inside "..." is literal (next stage will refine \ handling)
                     current.append(c);
                 }
             } else {
-                // outside any quotes
+                // Outside any quotes
                 if (c == '\\') {
-                    // escape next character, if any
+                    // Escape next character if present
                     if (i + 1 < line.length()) {
                         char next = line.charAt(++i);
                         current.append(next);
