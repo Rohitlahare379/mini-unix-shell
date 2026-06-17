@@ -108,7 +108,7 @@ public class Main {
             }
         }
 
-        // 2) Fallback: command completion on first word (same as earlier stages)
+        // 2) Fallback: command completion on first word with LCP + multi-match behavior
         int firstSpace = line.indexOf(' ');
         String cmdPrefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
         String cmdSuffix = (firstSpace == -1) ? "" : line.substring(firstSpace);
@@ -229,10 +229,8 @@ public class Main {
         String completedToken;
 
         if (slashIdx == -1) {
-            // No leading path
             completedToken = baseName + (isDir ? "/" : "");
         } else {
-            // Preserve leading path
             completedToken = pathPart + baseName + (isDir ? "/" : "");
         }
 
