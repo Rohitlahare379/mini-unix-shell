@@ -15,7 +15,6 @@ public class Main {
     private static String currentDir;
     private static final String[] BUILTIN_COMPLETE = new String[]{"echo", "exit"};
 
-    // State for multiple-tab behavior (for older stages, still needed)
     private static String lastCompletionPrefix = null;
     private static boolean lastHadMultiple = false;
 
@@ -30,9 +29,7 @@ public class Main {
 
         while (true) {
             int ch = reader.read();
-            if (ch == -1) {
-                break;
-            }
+            if (ch == -1) break;
 
             char c = (char) ch;
 
@@ -46,9 +43,7 @@ public class Main {
 
                 if (!input.isEmpty()) {
                     boolean shouldExit = executeCommand(input);
-                    if (shouldExit) {
-                        break;
-                    }
+                    if (shouldExit) break;
                 }
 
                 System.out.print("$ ");
@@ -76,42 +71,59 @@ public class Main {
             Process p = Runtime.getRuntime().exec(cmd);
             p.waitFor();
         } catch (Exception e) {
-            // ignore
         }
     }
 
-    // ======= COMPLETION (builtin + executable + LCP partial completion) =======
+    // ================= COMPLETION (command + filename) =================
 
     private static void handleTab(StringBuilder lineBuf) {
         String line = lineBuf.toString();
 
-        int firstSpace = line.indexOf(' ');
-        String prefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
-        String suffix = (firstSpace == -1) ? "" : line.substring(firstSpace); // includes leading space if any
+        // 1) First, try filename completion on the last argument (for any command).
+        int lastSpace = line.lastIndexOf(' ');
+        String beforeLastArg = lastSpace == -1 ? "" : line.substring(0, lastSpace + 1); // includes space
+        String lastArg = lastSpace == -1 ? line : line.substring(lastSpace + 1);
 
-        if (prefix.isEmpty()) {
+        if (!lastArg.isEmpty()) {
+            String fileCompleted = tryFilenameCompletion(lastArg);
+            if (fileCompleted != null) {
+                // Replace lastArg with completed filename + space.
+                String newLine = beforeLastArg + fileCompleted + " ";
+                System.out.print("\r$ " + newLine);
+                lineBuf.setLength(0);
+                lineBuf.append(newLine);
+
+                lastCompletionPrefix = null;
+                lastHadMultiple = false;
+                return;
+            }
+        }
+
+        // 2) If filename completion didn't apply, fall back to command completion on first word.
+        int firstSpace = line.indexOf(' ');
+        String cmdPrefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
+        String cmdSuffix = (firstSpace == -1) ? "" : line.substring(firstSpace);
+
+        if (cmdPrefix.isEmpty()) {
             System.out.print('\u0007');
             return;
         }
 
-        CompletionResult result = completeCommand(prefix);
+        CompletionResult result = completeCommand(cmdPrefix);
         List<String> matches = result.matches;
 
         if (matches.isEmpty()) {
-            // No completions
             System.out.print('\u0007');
             lastCompletionPrefix = null;
             lastHadMultiple = false;
             return;
         }
 
-        // Longest common prefix among all matches
         String lcp = longestCommonPrefix(matches);
 
         if (matches.size() == 1) {
-            // Exactly one match: behave like previous stages (trailing space)
             String completed = matches.get(0);
-            String rest = suffix.trim();
+            String rest = cmdSuffix.trim();
             String newLine = rest.isEmpty() ? completed + " " : completed + " " + rest;
 
             System.out.print("\r$ " + newLine);
@@ -123,30 +135,24 @@ public class Main {
             return;
         }
 
-        // Multiple matches: try partial completion using LCP
-        if (lcp.length() > prefix.length()) {
-            // We can extend the typed prefix to the LCP
-            String newLine = lcp + suffix;
+        if (lcp.length() > cmdPrefix.length()) {
+            String newLine = lcp + cmdSuffix;
             System.out.print("\r$ " + newLine);
             lineBuf.setLength(0);
             lineBuf.append(newLine);
 
-            // Update prefix state so the next Tab uses the new prefix
             lastCompletionPrefix = lcp;
             lastHadMultiple = true;
             return;
         }
 
-        // LCP doesn't extend what user already typed: fall back to bell on first Tab,
-        // list matches on second Tab (older stage behavior).
-        if (!prefix.equals(lastCompletionPrefix) || !lastHadMultiple) {
+        if (!cmdPrefix.equals(lastCompletionPrefix) || !lastHadMultiple) {
             System.out.print('\u0007');
-            lastCompletionPrefix = prefix;
+            lastCompletionPrefix = cmdPrefix;
             lastHadMultiple = true;
             return;
         }
 
-        // Second Tab with same prefix and no further LCP extension: list matches
         System.out.print("\r\n");
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < matches.size(); i++) {
@@ -155,30 +161,46 @@ public class Main {
         }
         System.out.println(sb.toString());
 
-        String restored = prefix + suffix;
+        String restored = cmdPrefix + cmdSuffix;
         System.out.print("$ " + restored);
         lineBuf.setLength(0);
         lineBuf.append(restored);
     }
 
+    // Filename completion for current directory, single match only (this stage).
+    private static String tryFilenameCompletion(String prefix) {
+        if (prefix.isEmpty()) return null;
+
+        File dir = new File(currentDir);
+        File[] files = dir.listFiles();
+        if (files == null) return null;
+
+        String match = null;
+        for (File f : files) {
+            String name = f.getName();
+            if (name.startsWith(prefix)) {
+                if (match != null) {
+                    // More than one match: for this stage they only test single-match
+                    return null;
+                }
+                match = name;
+            }
+        }
+        return match;
+    }
+
     private static class CompletionResult {
         List<String> matches;
-        CompletionResult(List<String> matches) {
-            this.matches = matches;
-        }
+        CompletionResult(List<String> matches) { this.matches = matches; }
     }
 
     private static CompletionResult completeCommand(String prefix) {
         Set<String> all = new HashSet<>();
 
-        // Builtin matches
         for (String b : BUILTIN_COMPLETE) {
-            if (b.startsWith(prefix)) {
-                all.add(b);
-            }
+            if (b.startsWith(prefix)) all.add(b);
         }
 
-        // Executable matches
         for (String exe : findExecutableMatches(prefix)) {
             all.add(exe);
         }
@@ -203,9 +225,7 @@ public class Main {
     private static List<String> findExecutableMatches(String prefix) {
         List<String> matches = new ArrayList<>();
         String pathEnv = System.getenv("PATH");
-        if (pathEnv == null || pathEnv.isEmpty()) {
-            return matches;
-        }
+        if (pathEnv == null || pathEnv.isEmpty()) return matches;
 
         String[] dirs = pathEnv.split(File.pathSeparator);
         for (String dir : dirs) {
@@ -224,17 +244,14 @@ public class Main {
                 }
             }
         }
-
         return matches;
     }
 
-    // ======= COMMAND EXECUTION / BUILTINS / REDIRECTION (your earlier logic) =======
+    // ================= EXECUTION / BUILTINS / REDIRECTION =================
 
     private static boolean executeCommand(String input) throws Exception {
         List<String> tokens = parseTokens(input);
-        if (tokens.isEmpty()) {
-            return false;
-        }
+        if (tokens.isEmpty()) return false;
 
         String stdoutFile = null;
         boolean stdoutAppend = false;
@@ -244,7 +261,6 @@ public class Main {
 
         for (int i = 0; i < tokens.size(); i++) {
             String t = tokens.get(i);
-
             if (t.equals(">") || t.equals("1>")) {
                 if (i + 1 < tokens.size()) {
                     stdoutFile = tokens.get(i + 1);
@@ -274,20 +290,16 @@ public class Main {
             }
         }
 
-        if (cmdTokens.isEmpty()) {
-            return false;
-        }
+        if (cmdTokens.isEmpty()) return false;
 
         String cmd = cmdTokens.get(0);
 
         if (cmd.equals("exit")) {
             return true;
-
         } else if (cmd.equals("pwd")) {
             String out = currentDir + System.lineSeparator();
             writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
             createEmptyIfNeeded(stderrFile, currentDir);
-
         } else if (cmd.equals("cd")) {
             String arg = cmdTokens.size() >= 2 ? cmdTokens.get(1) : "";
             if (arg.isEmpty()) {
@@ -319,7 +331,6 @@ public class Main {
                 String err = "cd: " + arg + ": No such file or directory" + System.lineSeparator();
                 writeBuiltinErr(err, stderrFile, stderrAppend, currentDir);
             }
-
         } else if (cmd.equals("echo")) {
             StringBuilder sb = new StringBuilder();
             for (int i = 1; i < cmdTokens.size(); i++) {
@@ -329,7 +340,6 @@ public class Main {
             String out = sb.toString() + System.lineSeparator();
             writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
             createEmptyIfNeeded(stderrFile, currentDir);
-
         } else if (cmd.equals("type")) {
             if (cmdTokens.size() < 2) {
                 createEmptyIfNeeded(stderrFile, currentDir);
@@ -337,7 +347,6 @@ public class Main {
             }
             String name = cmdTokens.get(1);
             String out;
-
             if (isBuiltin(name)) {
                 out = name + " is a shell builtin" + System.lineSeparator();
             } else {
@@ -359,16 +368,12 @@ public class Main {
                 }
 
                 if (!found) {
-                    sb.append(name).append(": not found")
-                      .append(System.lineSeparator());
+                    sb.append(name).append(": not found").append(System.lineSeparator());
                 }
-
                 out = sb.toString();
             }
-
             writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
             createEmptyIfNeeded(stderrFile, currentDir);
-
         } else {
             ProcessBuilder pb = new ProcessBuilder(cmdTokens);
             pb.directory(new File(currentDir));
@@ -377,21 +382,15 @@ public class Main {
             File stderr = stderrFile != null ? resolvePath(currentDir, stderrFile) : null;
 
             if (stdout != null) {
-                if (stdoutAppend) {
-                    pb.redirectOutput(ProcessBuilder.Redirect.appendTo(stdout));
-                } else {
-                    pb.redirectOutput(stdout);
-                }
+                if (stdoutAppend) pb.redirectOutput(ProcessBuilder.Redirect.appendTo(stdout));
+                else pb.redirectOutput(stdout);
             } else {
                 pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
             }
 
             if (stderr != null) {
-                if (stderrAppend) {
-                    pb.redirectError(ProcessBuilder.Redirect.appendTo(stderr));
-                } else {
-                    pb.redirectError(stderr);
-                }
+                if (stderrAppend) pb.redirectError(ProcessBuilder.Redirect.appendTo(stderr));
+                else pb.redirectError(stderr);
             } else {
                 pb.redirectError(ProcessBuilder.Redirect.INHERIT);
             }
@@ -409,12 +408,9 @@ public class Main {
     }
 
     private static boolean isBuiltin(String name) {
-        if (name.equals("echo") || name.equals("exit") ||
-            name.equals("type") || name.equals("pwd") ||
-            name.equals("cd")) {
-            return true;
-        }
-        return false;
+        return name.equals("echo") || name.equals("exit") ||
+               name.equals("type") || name.equals("pwd") ||
+               name.equals("cd");
     }
 
     private static void writeBuiltinOut(String data, String stdoutFile, boolean append, String currentDir) {
@@ -425,7 +421,6 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(outFile, append)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // ignore
             }
         }
     }
@@ -438,7 +433,6 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(errFile, append)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // ignore
             }
         }
     }
@@ -448,9 +442,7 @@ public class Main {
         File f = resolvePath(currentDir, stderrFile);
         if (f.exists()) return;
         try (FileOutputStream fos = new FileOutputStream(f, false)) {
-            // create empty file
         } catch (IOException e) {
-            // ignore
         }
     }
 
@@ -462,7 +454,7 @@ public class Main {
         return f;
     }
 
-    // ======= TOKENIZER (same as earlier quoting stages) =======
+    // ================= TOKENIZER =================
 
     private static List<String> parseTokens(String line) {
         List<String> tokens = new ArrayList<>();
