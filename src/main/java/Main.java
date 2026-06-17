@@ -110,10 +110,6 @@ public class Main {
         }
     }
 
-    // Quotes + backslash parsing:
-    // - Single quotes: everything literal, including backslash
-    // - Double quotes: everything literal for now (escaping handled in later stage)
-    // - Outside quotes: backslash escapes next char and removes the '\'
     private static List<String> parseTokens(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -125,29 +121,37 @@ public class Main {
 
             if (inSingle) {
                 if (c == '\'') {
-                    inSingle = false;     // end of single-quoted segment
+                    inSingle = false;
                 } else {
-                    // STAGE: Backslash within single quotes — backslash is literal here
                     current.append(c);
                 }
             } else if (inDouble) {
-                if (c == '\"') {
-                    inDouble = false;     // end of double-quoted segment
+                if (c == '"') {
+                    inDouble = false;
+                } else if (c == '\\') {
+                    if (i + 1 < line.length()) {
+                        char next = line.charAt(i + 1);
+                        if (next == '"' || next == '\\') {
+                            current.append(next);
+                            i++;
+                        } else {
+                            current.append('\\');
+                        }
+                    } else {
+                        current.append('\\');
+                    }
                 } else {
-                    // For now, everything inside "..." is literal (next stage will refine \ handling)
                     current.append(c);
                 }
             } else {
-                // Outside any quotes
                 if (c == '\\') {
-                    // Escape next character if present
                     if (i + 1 < line.length()) {
                         char next = line.charAt(++i);
                         current.append(next);
                     }
                 } else if (c == '\'') {
                     inSingle = true;
-                } else if (c == '\"') {
+                } else if (c == '"') {
                     inDouble = true;
                 } else if (Character.isWhitespace(c)) {
                     if (current.length() > 0) {
