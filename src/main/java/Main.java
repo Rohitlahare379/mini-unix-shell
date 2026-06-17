@@ -1,3 +1,5 @@
+import java.io.IOException;
+import java.util.Arrays;
 import java.util.Scanner;
 
 public class Main {
@@ -20,8 +22,18 @@ public class Main {
                 } else {
                     System.out.println(name + ": not found");
                 }
-            } else {
-                System.out.println(input + ": command not found");
+            } else if (!input.isEmpty()) {
+                // Execute external command
+                String[] parts = input.split(" ");
+                ProcessBuilder pb = new ProcessBuilder(parts);
+                pb.inheritIO();
+
+                try {
+                    Process p = pb.start();
+                    p.waitFor();
+                } catch (IOException e) {
+                    System.out.println(input + ": command not found");
+                }
             }
         }
     }
