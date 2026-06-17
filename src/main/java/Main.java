@@ -47,7 +47,10 @@ public class Main {
             } else if (c == '\t') {
                 // Tab: builtin completion for echo/exit
                 String completed = completeBuiltin(lineBuf.toString());
-                if (!completed.equals(lineBuf.toString())) {
+                if (completed == null) {
+                    // No completion, ring bell but keep line unchanged
+                    System.out.print('\u0007');
+                } else if (!completed.equals(lineBuf.toString())) {
                     // Redraw line: carriage return, prompt, new content
                     System.out.print("\r$ " + completed);
                     lineBuf.setLength(0);
@@ -77,12 +80,17 @@ public class Main {
         }
     }
 
+    // Return:
+    // - completed line string when there is a match
+    // - null if there is no match (so caller can ring bell)
     private static String completeBuiltin(String line) {
         int firstSpace = line.indexOf(' ');
         String prefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
         String suffix = (firstSpace == -1) ? "" : line.substring(firstSpace);
 
-        if (prefix.isEmpty()) return line;
+        if (prefix.isEmpty()) {
+            return null;
+        }
 
         String match = null;
         for (String builtin : BUILTIN_COMPLETE) {
@@ -91,7 +99,9 @@ public class Main {
                 break;
             }
         }
-        if (match == null) return line;
+        if (match == null) {
+            return null;
+        }
 
         // Complete first word + space; keep any suffix trimmed
         return match + " " + suffix.trim();
