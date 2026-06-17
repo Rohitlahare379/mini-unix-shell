@@ -51,7 +51,7 @@ public class Main {
                 handleTab(lineBuf);
             } else if (c == 127 || c == 8) {
                 if (lineBuf.length() > 0) {
-                    lineBuf.setLength(lineBuf.length() - 1);
+                    lineBuf.setLength(0, lineBuf.length() - 1);
                     System.out.print("\b \b");
                 }
                 lastCompletionPrefix = null;
@@ -74,12 +74,12 @@ public class Main {
         }
     }
 
-    // ================= COMPLETION (command + filename) =================
+    // ================= COMPLETION (command + filename, nested paths) =================
 
     private static void handleTab(StringBuilder lineBuf) {
         String line = lineBuf.toString();
 
-        // 1) First, try filename completion on the last argument (for any command).
+        // 1) Filename completion on last argument (supports nested paths).
         int lastSpace = line.lastIndexOf(' ');
         String beforeLastArg = lastSpace == -1 ? "" : line.substring(0, lastSpace + 1); // includes space
         String lastArg = lastSpace == -1 ? line : line.substring(lastSpace + 1);
@@ -87,7 +87,6 @@ public class Main {
         if (!lastArg.isEmpty()) {
             String fileCompleted = tryFilenameCompletion(lastArg);
             if (fileCompleted != null) {
-                // Replace lastArg with completed filename + space.
                 String newLine = beforeLastArg + fileCompleted + " ";
                 System.out.print("\r$ " + newLine);
                 lineBuf.setLength(0);
@@ -99,7 +98,7 @@ public class Main {
             }
         }
 
-        // 2) If filename completion didn't apply, fall back to command completion on first word.
+        // 2) Fallback: command completion on first word.
         int firstSpace = line.indexOf(' ');
         String cmdPrefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
         String cmdSuffix = (firstSpace == -1) ? "" : line.substring(firstSpace);
@@ -167,26 +166,50 @@ public class Main {
         lineBuf.append(restored);
     }
 
-    // Filename completion for current directory, single match only (this stage).
-    private static String tryFilenameCompletion(String prefix) {
-        if (prefix.isEmpty()) return null;
+    // Nested + flat filename completion, single match only (as required by current stages).
+    private static String tryFilenameCompletion(String token) {
+        if (token.isEmpty()) return null;
 
-        File dir = new File(currentDir);
+        String dirPath;
+        String prefix;
+
+        int slashIdx = token.lastIndexOf('/');
+        if (slashIdx == -1) {
+            // No slash: current directory, simple filename completion.
+            dirPath = currentDir;
+            prefix = token;
+        } else {
+            String pathPart = token.substring(0, slashIdx + 1); // includes '/'
+            String filePrefix = token.substring(slashIdx + 1);
+
+            File base = new File(currentDir, pathPart);
+            dirPath = base.getPath();
+            prefix = filePrefix;
+        }
+
+        File dir = new File(dirPath);
         File[] files = dir.listFiles();
         if (files == null) return null;
 
-        String match = null;
+        String matchName = null;
         for (File f : files) {
             String name = f.getName();
-            if (name.startsWith(prefix)) {
-                if (match != null) {
-                    // More than one match: for this stage they only test single-match
-                    return null;
-                }
-                match = name;
+            if (!name.startsWith(prefix)) continue;
+            if (matchName != null) {
+                // More than one match: current stage only needs single-match behavior.
+                return null;
             }
+            matchName = name;
         }
-        return match;
+
+        if (matchName == null) return null;
+
+        if (slashIdx == -1) {
+            return matchName;
+        } else {
+            String pathPart = token.substring(0, slashIdx + 1);
+            return pathPart + matchName;
+        }
     }
 
     private static class CompletionResult {
@@ -359,8 +382,7 @@ public class Main {
                     for (String dir : dirs) {
                         File f = new File(dir, name);
                         if (f.exists() && f.canExecute()) {
-                            sb.append(name).append(" is ")
-                              .append(f.getPath()).append(System.lineSeparator());
+                            sb.append(name).append(" is ").append(f.getPath()).append(System.lineSeparator());
                             found = true;
                             break;
                         }
