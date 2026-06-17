@@ -13,9 +13,8 @@ public class Main {
     private static String currentDir;
     private static final String[] BUILTIN_COMPLETE = new String[]{"echo", "exit"};
 
-    // State to detect first vs second Tab for multiple matches
+    // State to distinguish first vs second Tab for multiple matches
     private static String lastCompletionPrefix = null;
-    private static List<String> lastMatches = new ArrayList<>();
     private static boolean lastHadMultiple = false;
 
     public static void main(String[] args) throws Exception {
@@ -37,44 +36,36 @@ public class Main {
             char c = (char) ch;
 
             if (c == '\n' || c == '\r') {
-                // Enter pressed
+                // Enter
                 System.out.print("\r\n");
                 String input = lineBuf.toString();
                 lineBuf.setLength(0);
 
-                // Reset completion state on Enter
+                // Reset completion state
                 lastCompletionPrefix = null;
-                lastMatches.clear();
                 lastHadMultiple = false;
 
                 if (!input.isEmpty()) {
                     boolean shouldExit = executeCommand(input);
-                    if (shouldExit) {
-                        break;
-                    }
+                    if (shouldExit) break;
                 }
 
                 System.out.print("$ ");
             } else if (c == '\t') {
-                // Tab: completion (builtins + executables, including multiple matches)
                 handleTab(lineBuf);
             } else if (c == 127 || c == 8) {
-                // Backspace handling
+                // Backspace
                 if (lineBuf.length() > 0) {
                     lineBuf.setLength(lineBuf.length() - 1);
                     System.out.print("\b \b");
                 }
-                // Reset completion state when user edits prefix
                 lastCompletionPrefix = null;
-                lastMatches.clear();
                 lastHadMultiple = false;
             } else {
                 // Normal char
                 lineBuf.append(c);
                 System.out.print(c);
-                // Reset completion state when user types further
                 lastCompletionPrefix = null;
-                lastMatches.clear();
                 lastHadMultiple = false;
             }
         }
@@ -93,51 +84,37 @@ public class Main {
     private static void handleTab(StringBuilder lineBuf) {
         String line = lineBuf.toString();
 
-        // Extract first word as command prefix; rest is suffix (arguments)
         int firstSpace = line.indexOf(' ');
         String prefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
-        String suffix = (firstSpace == -1) ? "" : line.substring(firstSpace); // includes leading space
+        String suffix = (firstSpace == -1) ? "" : line.substring(firstSpace); // includes leading space if any
 
         if (prefix.isEmpty()) {
             System.out.print('\u0007');
             return;
         }
 
-        // Recalculate matches every time
         CompletionResult result = completeCommand(prefix);
         List<String> matches = result.matches;
-        String singleCompletion = result.singleCompletion;
+        String single = result.singleCompletion;
         boolean isBuiltinSingle = result.isBuiltinSingle;
 
         if (matches.isEmpty()) {
-            // No matches => bell, keep line
+            // No matches
             System.out.print('\u0007');
             lastCompletionPrefix = null;
-            lastMatches.clear();
             lastHadMultiple = false;
             return;
         }
 
-        if (singleCompletion != null) {
-            // Single match: complete immediately
-            // For builtins, we should replace only the command word and preserve any existing suffix (arguments).
+        if (single != null) {
+            // Exactly one match: builtin or executable
+            // Replace only the command word; preserve arguments; ensure a trailing space iff no args.
+            String trimmedSuffix = suffix.trim();
             String completedLine;
-            if (isBuiltinSingle) {
-                // Keep suffix including its leading space (if any), but ensure a space after the command.
-                String trimmedSuffix = suffix.trim();
-                if (trimmedSuffix.isEmpty()) {
-                    completedLine = singleCompletion + " ";
-                } else {
-                    completedLine = singleCompletion + " " + trimmedSuffix;
-                }
+            if (trimmedSuffix.isEmpty()) {
+                completedLine = single + " ";
             } else {
-                // Executable: same behavior – replace prefix, keep args, and ensure trailing space if no args yet.
-                String trimmedSuffix = suffix.trim();
-                if (trimmedSuffix.isEmpty()) {
-                    completedLine = singleCompletion + " ";
-                } else {
-                    completedLine = singleCompletion + " " + trimmedSuffix;
-                }
+                completedLine = single + " " + trimmedSuffix;
             }
 
             if (!completedLine.equals(line)) {
@@ -146,28 +123,23 @@ public class Main {
                 lineBuf.append(completedLine);
             }
 
-            // Reset state (next Tab is fresh)
+            // Reset multi‑match state
             lastCompletionPrefix = null;
-            lastMatches.clear();
             lastHadMultiple = false;
             return;
         }
 
         // Multiple matches
         if (!prefix.equals(lastCompletionPrefix) || !lastHadMultiple) {
-            // First Tab for this prefix with multiple matches: bell only
+            // First Tab for this prefix: bell only
             System.out.print('\u0007');
             lastCompletionPrefix = prefix;
-            lastMatches = matches;
             lastHadMultiple = true;
             return;
         }
 
-        // Second Tab with same prefix and multiple matches:
-        // print all matches on a new line, then reprint prompt + original input.
+        // Second Tab for same prefix: print matches then restore prompt + original input
         System.out.print("\r\n");
-
-        // Alphabetical order, separated by at least one space (two spaces for readability)
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < matches.size(); i++) {
             if (i > 0) sb.append("  ");
@@ -175,19 +147,17 @@ public class Main {
         }
         System.out.println(sb.toString());
 
-        // Show prompt again with original input preserved
-        String restoredLine = prefix + suffix;
-        System.out.print("$ " + restoredLine);
+        String restored = prefix + suffix;
+        System.out.print("$ " + restored);
         lineBuf.setLength(0);
-        lineBuf.append(restoredLine);
-
-        // Keep lastCompletionPrefix and lastMatches; behavior matches spec for this stage.
+        lineBuf.append(restored);
+        // keep lastCompletionPrefix/lastHadMultiple as is (spec only cares about this two‑press behavior)
     }
 
     private static class CompletionResult {
         String singleCompletion;
-        List<String> matches;
         boolean isBuiltinSingle;
+        List<String> matches;
 
         CompletionResult(String singleCompletion, boolean isBuiltinSingle, List<String> matches) {
             this.singleCompletion = singleCompletion;
@@ -196,37 +166,34 @@ public class Main {
         }
     }
 
-    // Completion logic:
-    // - Check builtins first.
-    // - Then executables in PATH.
-    // - If exactly one total match => singleCompletion (+ whether it was builtin).
-    // - If multiple => matches list.
+    // 1. Collect builtin matches.
+    // 2. Collect executable matches from PATH.
+    // 3. If total matches == 1 -> singleCompletion.
+    //    If > 1 -> multiple matches only.
     private static CompletionResult completeCommand(String prefix) {
-        List<String> allMatches = new ArrayList<>();
-        String builtinSingle = null;
+        List<String> matches = new ArrayList<>();
+        boolean builtinMatch = false;
 
-        // Builtin matches
-        for (String builtin : BUILTIN_COMPLETE) {
-            if (builtin.startsWith(prefix)) {
-                allMatches.add(builtin);
+        // Builtins first
+        for (String b : BUILTIN_COMPLETE) {
+            if (b.startsWith(prefix)) {
+                matches.add(b);
+                builtinMatch = true; // at least one builtin match
             }
         }
-        if (allMatches.size() == 1) {
-            builtinSingle = allMatches.get(0);
-        }
 
-        // Executable matches
+        // Executables
         List<String> exeMatches = findExecutableMatches(prefix);
-        allMatches.addAll(exeMatches);
+        matches.addAll(exeMatches);
 
-        if (allMatches.isEmpty()) {
-            return new CompletionResult(null, false, allMatches);
+        if (matches.isEmpty()) {
+            return new CompletionResult(null, false, matches);
         }
 
-        Collections.sort(allMatches);
+        Collections.sort(matches);
 
-        if (allMatches.size() == 1) {
-            String only = allMatches.get(0);
+        if (matches.size() == 1) {
+            String only = matches.get(0);
             boolean isBuiltin = false;
             for (String b : BUILTIN_COMPLETE) {
                 if (b.equals(only)) {
@@ -234,14 +201,13 @@ public class Main {
                     break;
                 }
             }
-            return new CompletionResult(only, isBuiltin, allMatches);
+            return new CompletionResult(only, isBuiltin, matches);
         }
 
         // Multiple matches
-        return new CompletionResult(null, false, allMatches);
+        return new CompletionResult(null, false, matches);
     }
 
-    // Find executable names in PATH that start with given prefix
     private static List<String> findExecutableMatches(String prefix) {
         List<String> matches = new ArrayList<>();
         String pathEnv = System.getenv("PATH");
@@ -260,9 +226,7 @@ public class Main {
 
             for (File f : files) {
                 String name = f.getName();
-                if (!name.startsWith(prefix)) {
-                    continue;
-                }
+                if (!name.startsWith(prefix)) continue;
                 if (f.isFile() && f.canExecute()) {
                     matches.add(name);
                 }
@@ -370,7 +334,6 @@ public class Main {
                 sb.append(cmdTokens.get(i));
             }
             String out = sb.toString() + System.lineSeparator();
-
             writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
             createEmptyIfNeeded(stderrFile, currentDir);
 
@@ -455,7 +418,6 @@ public class Main {
         return false;
     }
 
-    // Builtin stdout (supports overwrite vs append)
     private static void writeBuiltinOut(String data, String stdoutFile, boolean append, String currentDir) {
         if (stdoutFile == null) {
             System.out.print(data);
@@ -464,12 +426,11 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(outFile, append)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // ignore for challenge
+                // ignore
             }
         }
     }
 
-    // Builtin stderr (supports overwrite vs append)
     private static void writeBuiltinErr(String data, String stderrFile, boolean append, String currentDir) {
         if (stderrFile == null) {
             System.err.print(data);
@@ -478,18 +439,17 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(errFile, append)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // ignore for challenge
+                // ignore
             }
         }
     }
 
-    // Ensure file for 2> / 2>> exists even if nothing is written
     private static void createEmptyIfNeeded(String stderrFile, String currentDir) {
         if (stderrFile == null) return;
         File f = resolvePath(currentDir, stderrFile);
         if (f.exists()) return;
         try (FileOutputStream fos = new FileOutputStream(f, false)) {
-            // create empty file
+            // create empty
         } catch (IOException e) {
             // ignore
         }
@@ -503,7 +463,6 @@ public class Main {
         return f;
     }
 
-    // Tokenizer with quotes + backslash rules
     private static List<String> parseTokens(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
