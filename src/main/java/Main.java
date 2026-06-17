@@ -21,10 +21,11 @@ public class Main {
                 continue;
             }
 
-            // Parse redirections: >, 1>, >>, 1>>, 2>
+            // Redirections: >, 1>, >>, 1>>, 2>, 2>>
             String stdoutFile = null;
             boolean stdoutAppend = false;
             String stderrFile = null;
+            boolean stderrAppend = false;
             List<String> cmdTokens = new ArrayList<>();
 
             for (int i = 0; i < tokens.size(); i++) {
@@ -35,18 +36,25 @@ public class Main {
                         stdoutFile = tokens.get(i + 1);
                         stdoutAppend = false;
                     }
-                    i++; // skip filename
+                    i++;
                 } else if (t.equals(">>") || t.equals("1>>")) {
                     if (i + 1 < tokens.size()) {
                         stdoutFile = tokens.get(i + 1);
                         stdoutAppend = true;
                     }
-                    i++; // skip filename
+                    i++;
                 } else if (t.equals("2>")) {
                     if (i + 1 < tokens.size()) {
                         stderrFile = tokens.get(i + 1);
+                        stderrAppend = false;
                     }
-                    i++; // skip filename
+                    i++;
+                } else if (t.equals("2>>")) {
+                    if (i + 1 < tokens.size()) {
+                        stderrFile = tokens.get(i + 1);
+                        stderrAppend = true;
+                    }
+                    i++;
                 } else {
                     cmdTokens.add(t);
                 }
@@ -64,6 +72,7 @@ public class Main {
             } else if (cmd.equals("pwd")) {
                 String out = currentDir + System.lineSeparator();
                 writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
+                // If stderr is redirected, ensure file exists even if nothing written
                 createEmptyIfNeeded(stderrFile, currentDir);
 
             } else if (cmd.equals("cd")) {
@@ -95,7 +104,7 @@ public class Main {
                     createEmptyIfNeeded(stderrFile, currentDir);
                 } else {
                     String err = "cd: " + arg + ": No such file or directory" + System.lineSeparator();
-                    writeBuiltinErr(err, stderrFile, currentDir);
+                    writeBuiltinErr(err, stderrFile, stderrAppend, currentDir);
                 }
 
             } else if (cmd.equals("echo")) {
@@ -106,8 +115,9 @@ public class Main {
                 }
                 String out = sb.toString() + System.lineSeparator();
 
-                // echo: stdout only (append or overwrite)
+                // echo always writes to stdout (overwrite or append)
                 writeBuiltinOut(out, stdoutFile, stdoutAppend, currentDir);
+                // For echo, stderr is not used, but file must exist if 2>/2>> present
                 createEmptyIfNeeded(stderrFile, currentDir);
 
             } else if (cmd.equals("type")) {
@@ -170,7 +180,11 @@ public class Main {
                 }
 
                 if (stderr != null) {
-                    pb.redirectError(stderr);
+                    if (stderrAppend) {
+                        pb.redirectError(ProcessBuilder.Redirect.appendTo(stderr));
+                    } else {
+                        pb.redirectError(stderr);
+                    }
                 } else {
                     pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                 }
@@ -179,14 +193,16 @@ public class Main {
                     Process p = pb.start();
                     p.waitFor();
                 } catch (IOException e) {
+                    // Shell-level error, print to stdout as in earlier stages
                     System.out.println(input + ": command not found");
+                    // Still ensure stderr file exists if redirected
                     createEmptyIfNeeded(stderrFile, currentDir);
                 }
             }
         }
     }
 
-    // Builtin stdout: supports overwrite vs append
+    // Builtin stdout (supports overwrite vs append)
     private static void writeBuiltinOut(String data, String stdoutFile, boolean append, String currentDir) {
         if (stdoutFile == null) {
             System.out.print(data);
@@ -195,32 +211,32 @@ public class Main {
             try (FileOutputStream fos = new FileOutputStream(outFile, append)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // ignore for this challenge
+                // ignore for challenge
             }
         }
     }
 
-    // Builtin stderr
-    private static void writeBuiltinErr(String data, String stderrFile, String currentDir) {
+    // Builtin stderr (supports overwrite vs append)
+    private static void writeBuiltinErr(String data, String stderrFile, boolean append, String currentDir) {
         if (stderrFile == null) {
             System.err.print(data);
         } else {
             File errFile = resolvePath(currentDir, stderrFile);
-            try (FileOutputStream fos = new FileOutputStream(errFile, false)) {
+            try (FileOutputStream fos = new FileOutputStream(errFile, append)) {
                 fos.write(data.getBytes(StandardCharsets.UTF_8));
             } catch (IOException e) {
-                // ignore for this challenge
+                // ignore for challenge
             }
         }
     }
 
-    // Ensure a 2> file exists even if we don't write to it
+    // Ensure file for 2> / 2>> exists even if nothing is written
     private static void createEmptyIfNeeded(String stderrFile, String currentDir) {
         if (stderrFile == null) return;
         File f = resolvePath(currentDir, stderrFile);
         if (f.exists()) return;
         try (FileOutputStream fos = new FileOutputStream(f, false)) {
-            // empty file
+            // create empty file
         } catch (IOException e) {
             // ignore
         }
