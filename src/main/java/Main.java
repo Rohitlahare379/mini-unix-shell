@@ -1,8 +1,11 @@
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Scanner;
 
 public class Main {
+
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
         String currentDir = System.getProperty("user.dir");
@@ -11,21 +14,31 @@ public class Main {
             System.out.print("$ ");
             String input = scanner.nextLine();
 
-            if (input.equals("exit")) {
+            // Use our custom parser
+            List<String> tokens = parseTokens(input);
+            if (tokens.isEmpty()) {
+                continue;
+            }
+
+            String cmd = tokens.get(0);
+
+            if (cmd.equals("exit")) {
                 break;
 
-            } else if (input.equals("pwd")) {
+            } else if (cmd.equals("pwd")) {
                 System.out.println(currentDir);
 
-            } else if (input.startsWith("cd ")) {
-                String arg = input.substring(3).trim();
-                String pathToUse;
+            } else if (cmd.equals("cd")) {
+                String arg = tokens.size() >= 2 ? tokens.get(1) : "";
+                if (arg.isEmpty()) {
+                    // No-op for now (some shells go to HOME, but stage doesn’t require)
+                    continue;
+                }
 
+                String pathToUse;
                 if (arg.equals("~")) {
-                    // Home directory case
                     String home = System.getenv("HOME");
                     if (home == null || home.isEmpty()) {
-                        // If HOME is not set, do nothing (tests will set it)
                         continue;
                     }
                     pathToUse = home;
@@ -44,11 +57,20 @@ public class Main {
                     System.out.println("cd: " + arg + ": No such file or directory");
                 }
 
-            } else if (input.startsWith("echo ")) {
-                System.out.println(input.substring(5));
+            } else if (cmd.equals("echo")) {
+                // Print everything after "echo" joined with spaces
+                StringBuilder sb = new StringBuilder();
+                for (int i = 1; i < tokens.size(); i++) {
+                    if (i > 1) sb.append(" ");
+                    sb.append(tokens.get(i));
+                }
+                System.out.println(sb.toString());
 
-            } else if (input.startsWith("type ")) {
-                String name = input.substring(5);
+            } else if (cmd.equals("type")) {
+                if (tokens.size() < 2) {
+                    continue;
+                }
+                String name = tokens.get(1);
 
                 if (name.equals("echo") || name.equals("exit") ||
                     name.equals("type") || name.equals("pwd") ||
@@ -62,7 +84,6 @@ public class Main {
 
                 if (pathEnv != null) {
                     String[] dirs = pathEnv.split(File.pathSeparator);
-
                     for (String dir : dirs) {
                         File f = new File(dir, name);
                         if (f.exists() && f.canExecute()) {
@@ -77,9 +98,9 @@ public class Main {
                     System.out.println(name + ": not found");
                 }
 
-            } else if (!input.isEmpty()) {
-                String[] parts = input.split(" ");
-                ProcessBuilder pb = new ProcessBuilder(parts);
+            } else {
+                // External command (like `cat '/tmp/file name'`)
+                ProcessBuilder pb = new ProcessBuilder(tokens);
                 pb.directory(new File(currentDir));
                 pb.inheritIO();
 
@@ -91,5 +112,46 @@ public class Main {
                 }
             }
         }
+    }
+
+    // Single-quote aware tokenizer:
+    // - treats text inside '...' as literal (including spaces)
+    // - concatenates adjacent quoted and unquoted segments
+    private static List<String> parseTokens(String line) {
+        List<String> tokens = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inSingle = false;
+
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+
+            if (inSingle) {
+                if (c == '\'') {
+                    // closing quote
+                    inSingle = false;
+                } else {
+                    current.append(c);
+                }
+            } else {
+                if (c == '\'') {
+                    // opening quote
+                    inSingle = true;
+                } else if (Character.isWhitespace(c)) {
+                    if (current.length() > 0) {
+                        tokens.add(current.toString());
+                        current.setLength(0);
+                    }
+                    // collapse whitespace
+                } else {
+                    current.append(c);
+                }
+            }
+        }
+
+        if (current.length() > 0) {
+            tokens.add(current.toString());
+        }
+
+        return tokens;
     }
 }
