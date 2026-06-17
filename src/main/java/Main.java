@@ -51,7 +51,8 @@ public class Main {
                 handleTab(lineBuf);
             } else if (c == 127 || c == 8) {
                 if (lineBuf.length() > 0) {
-                    lineBuf.setLength(0, lineBuf.length() - 1);
+                    // FIX: setLength only takes one argument
+                    lineBuf.setLength(lineBuf.length() - 1);
                     System.out.print("\b \b");
                 }
                 lastCompletionPrefix = null;
@@ -166,7 +167,7 @@ public class Main {
         lineBuf.append(restored);
     }
 
-    // Nested + flat filename completion, single match only (as required by current stages).
+    // Nested + flat filename completion, single match only.
     private static String tryFilenameCompletion(String token) {
         if (token.isEmpty()) return null;
 
@@ -175,7 +176,6 @@ public class Main {
 
         int slashIdx = token.lastIndexOf('/');
         if (slashIdx == -1) {
-            // No slash: current directory, simple filename completion.
             dirPath = currentDir;
             prefix = token;
         } else {
@@ -196,7 +196,7 @@ public class Main {
             String name = f.getName();
             if (!name.startsWith(prefix)) continue;
             if (matchName != null) {
-                // More than one match: current stage only needs single-match behavior.
+                // More than one match: later stages handle this, for now just bail.
                 return null;
             }
             matchName = name;
