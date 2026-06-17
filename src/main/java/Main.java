@@ -51,7 +51,6 @@ public class Main {
                 handleTab(lineBuf);
             } else if (c == 127 || c == 8) {
                 if (lineBuf.length() > 0) {
-                    // FIX: setLength only takes one argument
                     lineBuf.setLength(lineBuf.length() - 1);
                     System.out.print("\b \b");
                 }
@@ -75,20 +74,30 @@ public class Main {
         }
     }
 
-    // ================= COMPLETION (command + filename, nested paths) =================
+    // ================= COMPLETION (command + filename, nested dirs) =================
 
     private static void handleTab(StringBuilder lineBuf) {
         String line = lineBuf.toString();
 
-        // 1) Filename completion on last argument (supports nested paths).
+        // 1) Filename completion on last argument (supports nested paths, dirs vs files)
         int lastSpace = line.lastIndexOf(' ');
         String beforeLastArg = lastSpace == -1 ? "" : line.substring(0, lastSpace + 1); // includes space
         String lastArg = lastSpace == -1 ? line : line.substring(lastSpace + 1);
 
         if (!lastArg.isEmpty()) {
-            String fileCompleted = tryFilenameCompletion(lastArg);
-            if (fileCompleted != null) {
-                String newLine = beforeLastArg + fileCompleted + " ";
+            FileCompletionResult fileRes = tryFilenameCompletion(lastArg);
+            if (fileRes != null) {
+                String completedToken = fileRes.completedToken;
+                String newLine;
+
+                if (fileRes.isDirectory) {
+                    // Directory: token already ends with '/', no trailing space.
+                    newLine = beforeLastArg + completedToken;
+                } else {
+                    // File: add trailing space.
+                    newLine = beforeLastArg + completedToken + " ";
+                }
+
                 System.out.print("\r$ " + newLine);
                 lineBuf.setLength(0);
                 lineBuf.append(newLine);
@@ -99,7 +108,7 @@ public class Main {
             }
         }
 
-        // 2) Fallback: command completion on first word.
+        // 2) Fallback: command completion on first word (same as earlier stages)
         int firstSpace = line.indexOf(' ');
         String cmdPrefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
         String cmdSuffix = (firstSpace == -1) ? "" : line.substring(firstSpace);
@@ -167,21 +176,32 @@ public class Main {
         lineBuf.append(restored);
     }
 
-    // Nested + flat filename completion, single match only.
-    private static String tryFilenameCompletion(String token) {
+    // Result for filename completion: token and directory flag
+    private static class FileCompletionResult {
+        final String completedToken;
+        final boolean isDirectory;
+        FileCompletionResult(String completedToken, boolean isDirectory) {
+            this.completedToken = completedToken;
+            this.isDirectory = isDirectory;
+        }
+    }
+
+    // Single-match filename completion with directory detection and nested paths.
+    private static FileCompletionResult tryFilenameCompletion(String token) {
         if (token.isEmpty()) return null;
 
         String dirPath;
         String prefix;
-
+        String pathPart;
         int slashIdx = token.lastIndexOf('/');
+
         if (slashIdx == -1) {
             dirPath = currentDir;
             prefix = token;
+            pathPart = "";
         } else {
-            String pathPart = token.substring(0, slashIdx + 1); // includes '/'
+            pathPart = token.substring(0, slashIdx + 1); // includes '/'
             String filePrefix = token.substring(slashIdx + 1);
-
             File base = new File(currentDir, pathPart);
             dirPath = base.getPath();
             prefix = filePrefix;
@@ -191,25 +211,32 @@ public class Main {
         File[] files = dir.listFiles();
         if (files == null) return null;
 
-        String matchName = null;
+        File match = null;
         for (File f : files) {
             String name = f.getName();
             if (!name.startsWith(prefix)) continue;
-            if (matchName != null) {
-                // More than one match: later stages handle this, for now just bail.
+            if (match != null) {
+                // More than one match: this stage only requires single-match behavior
                 return null;
             }
-            matchName = name;
+            match = f;
         }
 
-        if (matchName == null) return null;
+        if (match == null) return null;
+
+        boolean isDir = match.isDirectory();
+        String baseName = match.getName();
+        String completedToken;
 
         if (slashIdx == -1) {
-            return matchName;
+            // No leading path
+            completedToken = baseName + (isDir ? "/" : "");
         } else {
-            String pathPart = token.substring(0, slashIdx + 1);
-            return pathPart + matchName;
+            // Preserve leading path
+            completedToken = pathPart + baseName + (isDir ? "/" : "");
         }
+
+        return new FileCompletionResult(completedToken, isDir);
     }
 
     private static class CompletionResult {
