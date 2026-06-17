@@ -94,13 +94,8 @@ public class Main {
                 }
                 String out = sb.toString() + System.lineSeparator();
 
-                // Key tweak for this stage:
-                // if only stderr is redirected, treat echo output as stderr
-                if (stderrFile != null && stdoutFile == null) {
-                    writeBuiltinErr(out, stderrFile, currentDir);
-                } else {
-                    writeBuiltinOut(out, stdoutFile, currentDir);
-                }
+                // For this stage: echo always writes to stdout (even if 2> is present)
+                writeBuiltinOut(out, stdoutFile, currentDir);
 
             } else if (cmd.equals("type")) {
                 if (cmdTokens.size() < 2) {
@@ -150,13 +145,13 @@ public class Main {
                 File stderr = stderrFile != null ? resolvePath(currentDir, stderrFile) : null;
 
                 if (stdout != null) {
-                    pb.redirectOutput(stdout);
+                    pb.redirectOutput(stdout);                       // stdout -> file
                 } else {
                     pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                 }
 
                 if (stderr != null) {
-                    pb.redirectError(stderr);
+                    pb.redirectError(stderr);                        // stderr -> file
                 } else {
                     pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                 }
