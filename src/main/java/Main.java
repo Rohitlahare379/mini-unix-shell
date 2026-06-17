@@ -1,5 +1,4 @@
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.Scanner;
 
 public class Main {
@@ -23,7 +22,6 @@ public class Main {
                     System.out.println(name + ": not found");
                 }
             } else if (!input.isEmpty()) {
-                // Execute external command
                 String[] parts = input.split(" ");
                 ProcessBuilder pb = new ProcessBuilder(parts);
                 pb.inheritIO();
