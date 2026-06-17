@@ -110,7 +110,7 @@ public class Main {
         }
     }
 
-    // Single + double quote aware tokenizer
+    // Single + double quotes + backslash outside quotes
     private static List<String> parseTokens(String line) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -122,18 +122,25 @@ public class Main {
 
             if (inSingle) {
                 if (c == '\'') {
-                    inSingle = false;     // close single quote
+                    inSingle = false;
                 } else {
-                    current.append(c);    // everything literal
+                    current.append(c);
                 }
             } else if (inDouble) {
                 if (c == '\"') {
-                    inDouble = false;     // close double quote
+                    inDouble = false;
                 } else {
-                    current.append(c);    // for this stage, everything literal
+                    current.append(c);
                 }
             } else {
-                if (c == '\'') {
+                // outside any quotes
+                if (c == '\\') {
+                    // escape next character, if any
+                    if (i + 1 < line.length()) {
+                        char next = line.charAt(++i);
+                        current.append(next);
+                    }
+                } else if (c == '\'') {
                     inSingle = true;
                 } else if (c == '\"') {
                     inDouble = true;
