@@ -5,12 +5,18 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class Main {
 
     private static String currentDir;
     private static final String[] BUILTIN_COMPLETE = new String[]{"echo", "exit"};
+
+    // State to detect first vs second Tab for multiple matches
+    private static String lastCompletionPrefix = null;
+    private static List<String> lastMatches = new ArrayList<>();
+    private static boolean lastHadMultiple = false;
 
     public static void main(String[] args) throws Exception {
         currentDir = System.getProperty("user.dir");
@@ -36,6 +42,11 @@ public class Main {
                 String input = lineBuf.toString();
                 lineBuf.setLength(0);
 
+                // Reset completion state on Enter
+                lastCompletionPrefix = null;
+                lastMatches.clear();
+                lastHadMultiple = false;
+
                 if (!input.isEmpty()) {
                     boolean shouldExit = executeCommand(input);
                     if (shouldExit) {
@@ -45,27 +56,26 @@ public class Main {
 
                 System.out.print("$ ");
             } else if (c == '\t') {
-                // Tab: completion
-                String completed = completeCommand(lineBuf.toString());
-                if (completed == null) {
-                    // No completion, ring bell but keep line unchanged
-                    System.out.print('\u0007');
-                } else if (!completed.equals(lineBuf.toString())) {
-                    // Redraw line: carriage return, prompt, new content
-                    System.out.print("\r$ " + completed);
-                    lineBuf.setLength(0);
-                    lineBuf.append(completed);
-                }
+                // Tab: completion (builtins + executables, including multiple matches)
+                handleTab(lineBuf);
             } else if (c == 127 || c == 8) {
                 // Backspace handling
                 if (lineBuf.length() > 0) {
                     lineBuf.setLength(lineBuf.length() - 1);
                     System.out.print("\b \b");
                 }
+                // Reset completion state when user edits prefix
+                lastCompletionPrefix = null;
+                lastMatches.clear();
+                lastHadMultiple = false;
             } else {
                 // Normal char
                 lineBuf.append(c);
                 System.out.print(c);
+                // Reset completion state when user types further
+                lastCompletionPrefix = null;
+                lastMatches.clear();
+                lastHadMultiple = false;
             }
         }
     }
@@ -80,43 +90,122 @@ public class Main {
         }
     }
 
-    // High-level completion:
-    // 1. Try builtin completion (echo/exit).
-    // 2. If no builtin match, try PATH executables.
-    // Returns:
-    // - completed line string when there is a single match
-    // - null if there is no match (caller will ring bell)
-    private static String completeCommand(String line) {
-        // First word is the command, rest is suffix
+    private static void handleTab(StringBuilder lineBuf) {
+        String line = lineBuf.toString();
+
+        // Extract first word as prefix
         int firstSpace = line.indexOf(' ');
         String prefix = (firstSpace == -1) ? line : line.substring(0, firstSpace);
         String suffix = (firstSpace == -1) ? "" : line.substring(firstSpace);
 
         if (prefix.isEmpty()) {
-            return null;
+            System.out.print('\u0007');
+            return;
         }
 
-        // 1) Builtin completion
-        String builtinMatch = null;
+        // Recalculate matches every time (simpler and fine for this challenge)
+        CompletionResult result = completeCommand(prefix);
+        List<String> matches = result.matches;
+        String singleCompletion = result.singleCompletion;
+
+        if (matches.isEmpty()) {
+            // No matches => bell, keep line
+            System.out.print('\u0007');
+            lastCompletionPrefix = null;
+            lastMatches.clear();
+            lastHadMultiple = false;
+            return;
+        }
+
+        if (singleCompletion != null) {
+            // Single match: complete immediately (builtin or executable)
+            String completed = singleCompletion + " " + suffix.trim();
+            if (!completed.equals(line)) {
+                System.out.print("\r$ " + completed);
+                lineBuf.setLength(0);
+                lineBuf.append(completed);
+            }
+            // Reset state (next Tab is a fresh cycle)
+            lastCompletionPrefix = null;
+            lastMatches.clear();
+            lastHadMultiple = false;
+            return;
+        }
+
+        // Multiple matches
+        // If this is the first Tab for this prefix, just bell and store state.
+        if (!prefix.equals(lastCompletionPrefix) || !lastHadMultiple) {
+            System.out.print('\u0007');
+            lastCompletionPrefix = prefix;
+            lastMatches = matches;
+            lastHadMultiple = true;
+            return;
+        }
+
+        // Second Tab with same prefix and multiple matches:
+        // print all matches on a new line, then reprint prompt + original input.
+        System.out.print("\r\n");
+
+        // Alphabetical order, separated by at least one space (two spaces for readability)
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < matches.size(); i++) {
+            if (i > 0) sb.append("  ");
+            sb.append(matches.get(i));
+        }
+        System.out.println(sb.toString());
+
+        // Show prompt again with original input preserved
+        String restoredLine = prefix + suffix;
+        System.out.print("$ " + restoredLine);
+        lineBuf.setLength(0);
+        lineBuf.append(restoredLine);
+
+        // Keep lastCompletionPrefix and lastMatches; next Tab could continue behavior if future stages require
+    }
+
+    // Result holder for completion: either singleCompletion is set or matches has multiple entries
+    private static class CompletionResult {
+        String singleCompletion;
+        List<String> matches;
+
+        CompletionResult(String singleCompletion, List<String> matches) {
+            this.singleCompletion = singleCompletion;
+            this.matches = matches;
+        }
+    }
+
+    // Completion logic:
+    // - First check builtins.
+    // - Then look for executables in PATH.
+    // - If exactly one total match => singleCompletion.
+    // - If multiple matches => matches list (for bell/printing).
+    private static CompletionResult completeCommand(String prefix) {
+        List<String> allMatches = new ArrayList<>();
+
+        // Builtin matches
         for (String builtin : BUILTIN_COMPLETE) {
             if (builtin.startsWith(prefix)) {
-                builtinMatch = builtin;
-                break; // single match or first match is fine for this stage
+                allMatches.add(builtin);
             }
         }
-        if (builtinMatch != null) {
-            return builtinMatch + " " + suffix.trim();
-        }
 
-        // 2) Executable completion from PATH
+        // Executable matches
         List<String> exeMatches = findExecutableMatches(prefix);
-        if (exeMatches.size() == 1) {
-            String m = exeMatches.get(0);
-            return m + " " + suffix.trim();
+        allMatches.addAll(exeMatches);
+
+        if (allMatches.isEmpty()) {
+            return new CompletionResult(null, allMatches);
         }
 
-        // No match or multiple matches (later stages handle multiple)
-        return null;
+        // Sort alphabetically for deterministic behavior (important when printing)
+        Collections.sort(allMatches);
+
+        if (allMatches.size() == 1) {
+            return new CompletionResult(allMatches.get(0), allMatches);
+        }
+
+        // Multiple matches
+        return new CompletionResult(null, allMatches);
     }
 
     // Find executable names in PATH that start with given prefix
