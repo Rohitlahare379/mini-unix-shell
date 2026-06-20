@@ -1062,6 +1062,7 @@ public class Main {
     private static String readLine() throws Exception {
         InputStream in = System.in;
         StringBuilder line = new StringBuilder();
+        int historyIndex = HISTORY.size();
 
         while (true) {
             int value = in.read();
@@ -1074,6 +1075,37 @@ public class Main {
             }
 
             char c = (char) value;
+
+            if (c == 27) {
+                int next1 = in.read();
+                int next2 = in.read();
+                if (next1 == '[' && next2 == 'A') {
+                    if (historyIndex > 0) {
+                        for (int i = 0; i < line.length(); i++) {
+                            System.out.print("\b \b");
+                        }
+                        historyIndex--;
+                        line.setLength(0);
+                        line.append(HISTORY.get(historyIndex));
+                        System.out.print(line.toString());
+                        System.out.flush();
+                    }
+                } else if (next1 == '[' && next2 == 'B') {
+                    if (historyIndex < HISTORY.size()) {
+                        for (int i = 0; i < line.length(); i++) {
+                            System.out.print("\b \b");
+                        }
+                        historyIndex++;
+                        line.setLength(0);
+                        if (historyIndex < HISTORY.size()) {
+                            line.append(HISTORY.get(historyIndex));
+                        }
+                        System.out.print(line.toString());
+                        System.out.flush();
+                    }
+                }
+                continue;
+            }
 
             if (c == '\n' || c == '\r') {
                 if (rawModeEnabled) {
