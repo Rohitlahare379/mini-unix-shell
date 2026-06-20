@@ -218,7 +218,7 @@ public class Main {
                 if (i + 1 < input.length()) {
                     char next = input.charAt(i + 1);
 
-                    if (next == '"' || next == '\\') {
+                    if (next == '"' || next == '\\' || next == '$') {
                         current.append(next);
                     } else {
                         current.append('\\');
@@ -239,6 +239,27 @@ public class Main {
             if (c == '"' && !inSingleQuotes) {
                 inDoubleQuotes = !inDoubleQuotes;
                 continue;
+            }
+
+            if (c == '$' && !inSingleQuotes) {
+                int j = i + 1;
+                while (j < input.length()) {
+                    char n = input.charAt(j);
+                    if (Character.isLetterOrDigit(n) || n == '_') {
+                        j++;
+                    } else {
+                        break;
+                    }
+                }
+                if (j > i + 1) {
+                    String varName = input.substring(i + 1, j);
+                    String val = VARIABLES.get(varName);
+                    if (val != null) {
+                        current.append(val);
+                    }
+                    i = j - 1;
+                    continue;
+                }
             }
 
             if ((c == '1' || c == '2')
