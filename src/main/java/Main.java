@@ -693,7 +693,20 @@ public class Main {
             command = command.substring(0, command.length() - 1).trim();
         }
 
-        int jobId = nextJobId++;
+        int jobId = 1;
+        while (true) {
+            boolean found = false;
+            for (Job job : JOBS) {
+                if (job.id == jobId) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                break;
+            }
+            jobId++;
+        }
 
         JOBS.add(new Job(jobId, process, command));
 
