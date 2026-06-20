@@ -65,9 +65,9 @@ public class Main {
 
                 String word = line;
                 Set<String> allCommands = new TreeSet<>();
-                allCommands.addAll(registry.getAllBuiltinNames());
+                allCommands.addAll(registry.getBuiltinNames());
 
-                String pathEnv = env.get("PATH");
+                String pathEnv = env.getEnv("PATH");
                 if (pathEnv != null) {
                     String[] paths = pathEnv.split(File.pathSeparator);
                     for (String dirStr : paths) {
