@@ -27,6 +27,7 @@ public class Main {
     private static final List<Job> JOBS = new ArrayList<>();
     private static final List<String> HISTORY = new ArrayList<>();
     private static int lastAppendedHistoryIndex = 0;
+    private static final Map<String, String> VARIABLES = new HashMap<>();
 
     private static Path currentDirectory = Paths.get(System.getProperty("user.dir"))
             .toAbsolutePath()
@@ -428,10 +429,25 @@ public class Main {
                 for (int i = 2; i < parts.size(); i++) {
                     String varName = parts.get(i);
                     try {
-                        writeStdout(redirection.outputFile, redirection.outputAppend,
-                                "declare: " + varName + ": not found" + System.lineSeparator());
+                        if (VARIABLES.containsKey(varName)) {
+                            writeStdout(redirection.outputFile, redirection.outputAppend,
+                                    "declare -- " + varName + "=\"" + VARIABLES.get(varName) + "\"" + System.lineSeparator());
+                        } else {
+                            writeStdout(redirection.outputFile, redirection.outputAppend,
+                                    "declare: " + varName + ": not found" + System.lineSeparator());
+                        }
                     } catch (Exception e) {
                         // ignore
+                    }
+                }
+            } else {
+                for (int i = 1; i < parts.size(); i++) {
+                    String arg = parts.get(i);
+                    int eqIndex = arg.indexOf('=');
+                    if (eqIndex != -1) {
+                        String varName = arg.substring(0, eqIndex);
+                        String value = arg.substring(eqIndex + 1);
+                        VARIABLES.put(varName, value);
                     }
                 }
             }
@@ -1096,15 +1112,28 @@ public class Main {
         }
 
         if (name.equals("declare")) {
+            StringBuilder sb = new StringBuilder();
             if (command.size() >= 3 && command.get(1).equals("-p")) {
-                StringBuilder sb = new StringBuilder();
                 for (int i = 2; i < command.size(); i++) {
                     String varName = command.get(i);
-                    sb.append("declare: ").append(varName).append(": not found").append(System.lineSeparator());
+                    if (VARIABLES.containsKey(varName)) {
+                        sb.append("declare -- ").append(varName).append("=\"").append(VARIABLES.get(varName)).append("\"").append(System.lineSeparator());
+                    } else {
+                        sb.append("declare: ").append(varName).append(": not found").append(System.lineSeparator());
+                    }
                 }
-                return sb.toString().getBytes();
+            } else {
+                for (int i = 1; i < command.size(); i++) {
+                    String arg = command.get(i);
+                    int eqIndex = arg.indexOf('=');
+                    if (eqIndex != -1) {
+                        String varName = arg.substring(0, eqIndex);
+                        String value = arg.substring(eqIndex + 1);
+                        VARIABLES.put(varName, value);
+                    }
+                }
             }
-            return new byte[0];
+            return sb.toString().getBytes();
         }
 
         return input;
