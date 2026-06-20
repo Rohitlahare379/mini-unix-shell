@@ -7,13 +7,11 @@ import java.util.*;
 
 import org.jline.reader.LineReader;
 import org.jline.reader.LineReaderBuilder;
-import org.jline.reader.Completer;
-import org.jline.reader.impl.completer.StringsCompleter;
-import org.jline.reader.Candidate;
+import org.jline.reader.Widget;
 import org.jline.reader.LineReader.Option;
-import org.jline.reader.ParsedLine;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.TerminalBuilder;
+import org.jline.reader.Reference;
 
 public class Shell {
 
@@ -37,17 +35,36 @@ public class Shell {
 
     private final List<Job> jobs = new ArrayList<>();
     private int nextJobId = 1;
+    
+    // Track the last buffer state when TAB was pressed to detect double-tab
+    private String lastTabBuffer = null;
 
     public void run() throws IOException {
         Terminal terminal = TerminalBuilder.builder()
                 .system(true)
                 .build();
 
-        Completer completer = new Completer() {
+        LineReader reader = LineReaderBuilder.builder()
+                .terminal(terminal)
+                .option(Option.AUTO_MENU, false)
+                .option(Option.AUTO_LIST, false)
+                .option(Option.INSERT_TAB, false)
+                .option(Option.DISABLE_EVENT_EXPANSION, true)
+                .build();
+
+        Widget tabWidget = new Widget() {
             @Override
-            public void complete(LineReader reader, ParsedLine line, List<Candidate> candidates) {
-                String word = line.word();
+            public boolean apply() {
+                String line = reader.getBuffer().toString();
                 
+                // For CodeCrafters, we only autocomplete the command (first word)
+                if (line.contains(" ")) {
+                    System.out.print("\007");
+                    System.out.flush();
+                    return true;
+                }
+
+                String word = line;
                 Set<String> allCommands = new TreeSet<>();
                 allCommands.addAll(BUILTINS);
 
@@ -69,30 +86,72 @@ public class Shell {
                     }
                 }
 
+                List<String> matches = new ArrayList<>();
                 for (String cmd : allCommands) {
                     if (cmd.startsWith(word)) {
-                        candidates.add(new Candidate(cmd, cmd, null, null, null, null, true));
+                        matches.add(cmd);
                     }
                 }
+                
+                Collections.sort(matches);
+
+                if (matches.isEmpty()) {
+                    System.out.print("\007");
+                    System.out.flush();
+                    lastTabBuffer = null;
+                } else if (matches.size() == 1) {
+                    String match = matches.get(0);
+                    reader.getBuffer().write(match.substring(word.length()) + " ");
+                    lastTabBuffer = null;
+                } else {
+                    // Multiple matches
+                    String commonPrefix = matches.get(0);
+                    for (int i = 1; i < matches.size(); i++) {
+                        String m = matches.get(i);
+                        int j = 0;
+                        while (j < commonPrefix.length() && j < m.length() && commonPrefix.charAt(j) == m.charAt(j)) {
+                            j++;
+                        }
+                        commonPrefix = commonPrefix.substring(0, j);
+                    }
+
+                    if (commonPrefix.length() > word.length()) {
+                        // We can add some characters
+                        reader.getBuffer().write(commonPrefix.substring(word.length()));
+                        lastTabBuffer = null;
+                    } else {
+                        // Cannot add characters, so ring bell
+                        if (line.equals(lastTabBuffer)) {
+                            // Double tab!
+                            System.out.print("\r\n");
+                            for (String m : matches) {
+                                System.out.print(m + "  ");
+                            }
+                            System.out.print("\r\n");
+                            // Reprint prompt and buffer using reader methods
+                            reader.callWidget(LineReader.REDRAW_LINE);
+                            reader.callWidget(LineReader.REDRAW_LINE);
+                        } else {
+                            System.out.print("\007");
+                            lastTabBuffer = line;
+                        }
+                        System.out.flush();
+                    }
+                }
+
+                return true;
             }
         };
 
-        LineReader reader = LineReaderBuilder.builder()
-                .terminal(terminal)
-                .completer(completer)
-                .option(Option.AUTO_MENU, false)
-                .option(Option.AUTO_LIST, false)
-                .option(Option.AUTO_PARAM_SLASH, false)
-                .option(Option.AUTO_REMOVE_SLASH, false)
-                .option(Option.INSERT_TAB, false) // disable inserting tab
-                .option(Option.DISABLE_EVENT_EXPANSION, true)
-                .build();
+        reader.getWidgets().put("my-tab", tabWidget);
+        reader.getKeyMaps().get(LineReader.MAIN).bind(new Reference("my-tab"), "\t");
 
         while (true) {
             reapFinishedJobs();
             
             String line;
             try {
+                lastTabBuffer = null;
                 line = reader.readLine("$ ");
             } catch (org.jline.reader.UserInterruptException | org.jline.reader.EndOfFileException e) {
                 break;
@@ -236,8 +295,6 @@ public class Shell {
         while (it.hasNext()) {
             Job job = it.next();
             if (!job.process.isAlive()) {
-                // CodeCrafters might expect a "Done" message, but for AF3 standard behavior,
-                // we just remove them from the tracking list so they don't show up in `jobs`.
                 it.remove();
             }
         }
@@ -265,7 +322,6 @@ public class Shell {
             ProcessBuilder pb = new ProcessBuilder(commandArgs);
             pb.directory(currentDirectory.toFile());
 
-            // Reconstruct the original command string for the jobs output
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < args.size(); i++) {
                 if (i > 0) sb.append(" ");
@@ -284,7 +340,6 @@ public class Shell {
                 Process p = pb.start();
                 Job job = new Job(nextJobId++, p, commandStr);
                 jobs.add(job);
-                // Print the process ID of the background job
                 System.out.println("[" + job.id + "] " + p.pid());
             }
         } catch (IOException | InterruptedException e) {
@@ -312,7 +367,6 @@ public class Shell {
                 if (inSingleQuote) {
                     current.append(c);
                 } else if (inDoubleQuote) {
-                    // Double quotes only escape ", \, $, and \n
                     if (i + 1 < line.length() && (line.charAt(i + 1) == '"' || line.charAt(i + 1) == '\\' || line.charAt(i + 1) == '$' || line.charAt(i + 1) == '\n')) {
                         escapeNext = true;
                     } else {
@@ -357,7 +411,6 @@ public class Shell {
     }
 
     private Optional<Path> resolveCommand(String cmd) {
-        // Handle absolute or relative paths
         if (cmd.contains("/")) {
             Path p = Paths.get(cmd);
             if (Files.isExecutable(p) && !Files.isDirectory(p)) {
@@ -366,7 +419,6 @@ public class Shell {
             return Optional.empty();
         }
 
-        // Search in PATH
         String pathEnv = System.getenv("PATH");
         if (pathEnv != null) {
             String[] paths = pathEnv.split(File.pathSeparator);
