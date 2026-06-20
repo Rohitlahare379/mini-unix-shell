@@ -425,8 +425,17 @@ public class Main {
     }
 
     private static void runHistory(List<String> parts, Redirection redirection) throws Exception {
+        int limit = HISTORY.size();
+        if (parts.size() > 1) {
+            try {
+                limit = Integer.parseInt(parts.get(1));
+            } catch (NumberFormatException e) {
+                // ignore
+            }
+        }
+        int start = Math.max(0, HISTORY.size() - limit);
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < HISTORY.size(); i++) {
+        for (int i = start; i < HISTORY.size(); i++) {
             sb.append(String.format("%5d  %s%n", i + 1, HISTORY.get(i)));
         }
         writeStdout(redirection.outputFile, redirection.outputAppend, sb.toString());
@@ -961,8 +970,17 @@ public class Main {
         }
 
         if (name.equals("history")) {
+            int limit = HISTORY.size();
+            if (command.size() > 1) {
+                try {
+                    limit = Integer.parseInt(command.get(1));
+                } catch (NumberFormatException e) {
+                    // ignore
+                }
+            }
+            int start = Math.max(0, HISTORY.size() - limit);
             StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < HISTORY.size(); i++) {
+            for (int i = start; i < HISTORY.size(); i++) {
                 sb.append(String.format("%5d  %s%n", i + 1, HISTORY.get(i)));
             }
             return sb.toString().getBytes();
