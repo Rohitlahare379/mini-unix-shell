@@ -20,11 +20,12 @@ public class Main {
 
     private static final String PROMPT = "$ ";
     private static final List<String> BUILTINS = Arrays.asList(
-            "echo", "exit", "type", "pwd", "cd", "complete", "jobs");
+            "echo", "exit", "type", "pwd", "cd", "complete", "jobs", "history");
 
     private static final Map<String, CompletionSpec> PROGRAMMABLE_COMPLETIONS =
             new HashMap<>();
     private static final List<Job> JOBS = new ArrayList<>();
+    private static final List<String> HISTORY = new ArrayList<>();
 
     private static Path currentDirectory = Paths.get(System.getProperty("user.dir"))
             .toAbsolutePath()
@@ -415,7 +416,20 @@ public class Main {
             return;
         }
 
+        if (command.equals("history")) {
+            runHistory(parts, redirection);
+            return;
+        }
+
         runExternal(parts, redirection, background, input);
+    }
+
+    private static void runHistory(List<String> parts, Redirection redirection) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < HISTORY.size(); i++) {
+            sb.append(String.format("%5d  %s%n", i + 1, HISTORY.get(i)));
+        }
+        writeStdout(redirection.outputFile, redirection.outputAppend, sb.toString());
     }
 
     private static void changeDirectory(
@@ -931,7 +945,8 @@ public class Main {
     private static boolean isPipelineBuiltin(String command) {
         return command.equals("echo")
                 || command.equals("pwd")
-                || command.equals("type");
+                || command.equals("type")
+                || command.equals("history");
     }
 
     private static byte[] runBuiltinForPipeline(
@@ -943,6 +958,14 @@ public class Main {
         if (name.equals("echo")) {
             return (String.join(" ", command.subList(1, command.size()))
                     + System.lineSeparator()).getBytes();
+        }
+
+        if (name.equals("history")) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < HISTORY.size(); i++) {
+                sb.append(String.format("%5d  %s%n", i + 1, HISTORY.get(i)));
+            }
+            return sb.toString().getBytes();
         }
 
         if (name.equals("pwd")) {
@@ -1327,6 +1350,10 @@ public class Main {
 
             if (input == null) {
                 break;
+            }
+
+            if (!input.trim().isEmpty()) {
+                HISTORY.add(input);
             }
 
             executeCommand(input);
