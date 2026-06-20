@@ -446,8 +446,22 @@ public class Main {
                     int eqIndex = arg.indexOf('=');
                     if (eqIndex != -1) {
                         String varName = arg.substring(0, eqIndex);
-                        String value = arg.substring(eqIndex + 1);
-                        VARIABLES.put(varName, value);
+                        if (isValidIdentifier(varName)) {
+                            String value = arg.substring(eqIndex + 1);
+                            VARIABLES.put(varName, value);
+                        } else {
+                            try {
+                                writeStdout(redirection.outputFile, redirection.outputAppend,
+                                        "declare: `" + arg + "': not a valid identifier" + System.lineSeparator());
+                            } catch (Exception e) {}
+                        }
+                    } else {
+                        if (!isValidIdentifier(arg)) {
+                            try {
+                                writeStdout(redirection.outputFile, redirection.outputAppend,
+                                        "declare: `" + arg + "': not a valid identifier" + System.lineSeparator());
+                            } catch (Exception e) {}
+                        }
                     }
                 }
             }
@@ -1128,8 +1142,16 @@ public class Main {
                     int eqIndex = arg.indexOf('=');
                     if (eqIndex != -1) {
                         String varName = arg.substring(0, eqIndex);
-                        String value = arg.substring(eqIndex + 1);
-                        VARIABLES.put(varName, value);
+                        if (isValidIdentifier(varName)) {
+                            String value = arg.substring(eqIndex + 1);
+                            VARIABLES.put(varName, value);
+                        } else {
+                            sb.append("declare: `").append(arg).append("': not a valid identifier").append(System.lineSeparator());
+                        }
+                    } else {
+                        if (!isValidIdentifier(arg)) {
+                            sb.append("declare: `").append(arg).append("': not a valid identifier").append(System.lineSeparator());
+                        }
                     }
                 }
             }
@@ -1568,5 +1590,15 @@ public class Main {
                 // ignore
             }
         }
+    }
+    private static boolean isValidIdentifier(String s) {
+        if (s == null || s.isEmpty()) return false;
+        char first = s.charAt(0);
+        if (!Character.isLetter(first) && first != '_') return false;
+        for (int i = 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!Character.isLetterOrDigit(c) && c != '_') return false;
+        }
+        return true;
     }
 }
