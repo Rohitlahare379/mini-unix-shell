@@ -1454,6 +1454,24 @@ public class Main {
         Runtime.getRuntime().addShutdownHook(new Thread(Main::restoreTerminal));
         enableRawMode();
 
+        String histFile = System.getenv("HISTFILE");
+        if (histFile != null) {
+            Path histPath = Paths.get(histFile);
+            if (Files.exists(histPath)) {
+                try {
+                    List<String> lines = Files.readAllLines(histPath);
+                    for (String line : lines) {
+                        if (!line.trim().isEmpty()) {
+                            HISTORY.add(line);
+                        }
+                    }
+                    lastAppendedHistoryIndex = HISTORY.size();
+                } catch (Exception e) {
+                    // ignore
+                }
+            }
+        }
+
         while (true) {
             checkAndPrintFinishedJobs();
             System.out.print(PROMPT);
