@@ -446,6 +446,13 @@ public class Main {
             return;
         }
 
+        if (parts.size() >= 3 && parts.get(1).equals("-a")) {
+            String filePath = parts.get(2);
+            Path path = currentDirectory.resolve(filePath);
+            Files.write(path, HISTORY, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            return;
+        }
+
         int limit = HISTORY.size();
         if (parts.size() > 1) {
             try {
@@ -1009,6 +1016,13 @@ public class Main {
                 String filePath = command.get(2);
                 Path path = currentDirectory.resolve(filePath);
                 Files.write(path, HISTORY, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                return new byte[0];
+            }
+
+            if (command.size() >= 3 && command.get(1).equals("-a")) {
+                String filePath = command.get(2);
+                Path path = currentDirectory.resolve(filePath);
+                Files.write(path, HISTORY, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                 return new byte[0];
             }
 
