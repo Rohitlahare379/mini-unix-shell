@@ -20,7 +20,7 @@ public class Main {
 
     private static final String PROMPT = "$ ";
     private static final List<String> BUILTINS = Arrays.asList(
-            "echo", "exit", "type", "pwd", "cd", "complete", "jobs", "history");
+            "echo", "exit", "type", "pwd", "cd", "complete", "jobs", "history", "declare");
 
     private static final Map<String, CompletionSpec> PROGRAMMABLE_COMPLETIONS =
             new HashMap<>();
@@ -420,6 +420,11 @@ public class Main {
 
         if (command.equals("history")) {
             runHistory(parts, redirection);
+            return;
+        }
+
+        if (command.equals("declare")) {
+            // No-op for now, until variables are implemented
             return;
         }
 
@@ -988,7 +993,9 @@ public class Main {
         return command.equals("echo")
                 || command.equals("pwd")
                 || command.equals("type")
-                || command.equals("history");
+                || command.equals("jobs")
+                || command.equals("history")
+                || command.equals("declare");
     }
 
     private static byte[] runBuiltinForPipeline(
@@ -1045,7 +1052,8 @@ public class Main {
             int start = Math.max(0, HISTORY.size() - limit);
             StringBuilder sb = new StringBuilder();
             for (int i = start; i < HISTORY.size(); i++) {
-                sb.append(String.format("%5d  %s%n", i + 1, HISTORY.get(i)));
+                String line = String.format("   %d  %s" + System.lineSeparator(), i + 1, HISTORY.get(i));
+                sb.append(line);
             }
             return sb.toString().getBytes();
         }
@@ -1075,6 +1083,10 @@ public class Main {
 
             return (target + ": not found"
                     + System.lineSeparator()).getBytes();
+        }
+
+        if (name.equals("declare")) {
+            return new byte[0];
         }
 
         return input;
