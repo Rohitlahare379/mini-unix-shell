@@ -424,7 +424,17 @@ public class Main {
         }
 
         if (command.equals("declare")) {
-            // No-op for now, until variables are implemented
+            if (parts.size() >= 3 && parts.get(1).equals("-p")) {
+                for (int i = 2; i < parts.size(); i++) {
+                    String varName = parts.get(i);
+                    try {
+                        writeStdout(redirection.outputFile, redirection.outputAppend,
+                                "declare: " + varName + ": not found" + System.lineSeparator());
+                    } catch (Exception e) {
+                        // ignore
+                    }
+                }
+            }
             return;
         }
 
@@ -1086,6 +1096,14 @@ public class Main {
         }
 
         if (name.equals("declare")) {
+            if (command.size() >= 3 && command.get(1).equals("-p")) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 2; i < command.size(); i++) {
+                    String varName = command.get(i);
+                    sb.append("declare: ").append(varName).append(": not found").append(System.lineSeparator());
+                }
+                return sb.toString().getBytes();
+            }
             return new byte[0];
         }
 
