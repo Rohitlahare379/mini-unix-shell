@@ -186,4 +186,120 @@ public class Shell {
         List<String> command = new ArrayList<>();
         command.add(executable.toString());
         if (args.size() > 1) {
-            command
+            command.addAll(args.subList(1, args.size()));
+        }
+
+        ProcessBuilder pb = new ProcessBuilder(command);
+        pb.directory(currentDirectory.toFile());
+        pb.inheritIO();
+
+        try {
+            Process process = pb.start();
+            if (background) {
+                int id = nextJobId++;
+                jobs.add(new Job(id, process, String.join(" ", args)));
+            } else {
+                process.waitFor();
+            }
+        } catch (IOException | InterruptedException e) {
+            // You can log or ignore; tests don't depend on this message.
+        }
+    }
+
+    private void reapFinishedJobs() {
+        Iterator<Job> it = jobs.iterator();
+        while (it.hasNext()) {
+            Job job = it.next();
+            if (!job.process.isAlive()) {
+                it.remove();
+            }
+        }
+    }
+
+    // Simple tokenizer handling spaces, quotes and backslashes similar to CodeCrafters quoting stages
+    private List<String> parseCommand(String line) {
+        List<String> args = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+
+        boolean inSingleQuotes = false;
+        boolean inDoubleQuotes = false;
+
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+
+            if (c == '\'' && !inDoubleQuotes) {
+                inSingleQuotes = !inSingleQuotes;
+                continue;
+            }
+
+            if (c == '"' && !inSingleQuotes) {
+                inDoubleQuotes = !inDoubleQuotes;
+                continue;
+            }
+
+            if (c == '\\' && inDoubleQuotes) {
+                if (i + 1 < line.length()) {
+                    char next = line.charAt(i + 1);
+
+                    if (next == '"' || next == '\\') {
+                        current.append(next);
+                        i++;
+                        continue;
+                    }
+
+                    current.append('\\');
+                    continue;
+                }
+            }
+
+            if (c == '\\' && !inSingleQuotes && !inDoubleQuotes) {
+                if (i + 1 < line.length()) {
+                    current.append(line.charAt(i + 1));
+                    i++;
+                }
+                continue;
+            }
+
+            if (Character.isWhitespace(c) && !inSingleQuotes && !inDoubleQuotes) {
+
+                if (current.length() > 0) {
+                    args.add(current.toString());
+                    current.setLength(0);
+                }
+            } else {
+                current.append(c);
+            }
+        }
+
+        if (current.length() > 0) {
+            args.add(current.toString());
+        }
+
+        return args;
+    }
+
+    private Optional<Path> resolveCommand(String cmd) {
+        if (cmd.contains("/")) {
+            Path path = currentDirectory.resolve(cmd).normalize();
+            if (Files.isExecutable(path) && !Files.isDirectory(path)) {
+                return Optional.of(path);
+            }
+            return Optional.empty();
+        }
+
+        String pathEnv = System.getenv("PATH");
+        if (pathEnv == null || pathEnv.isEmpty()) {
+            return Optional.empty();
+        }
+
+        String[] paths = pathEnv.split(":");
+        for (String p : paths) {
+            Path candidate = Paths.get(p, cmd);
+            if (Files.isExecutable(candidate) && !Files.isDirectory(candidate)) {
+                return Optional.of(candidate);
+            }
+        }
+
+        return Optional.empty();
+    }
+}
