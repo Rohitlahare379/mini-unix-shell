@@ -659,6 +659,29 @@ public class Main {
         }
     }
 
+    private static void checkAndPrintFinishedJobs() {
+        boolean removedAny = false;
+        int n = JOBS.size();
+        for (int i = 0; i < n; i++) {
+            Job job = JOBS.get(i);
+            if (!job.done && !job.process.isAlive()) {
+                job.done = true;
+                String marker = " ";
+                if (i == n - 1) {
+                    marker = "+";
+                } else if (i == n - 2) {
+                    marker = "-";
+                }
+                String msg = String.format("[%d]%s  %-24s%s", job.id, marker, "Done", job.command);
+                System.out.print(msg + terminalLineSeparator());
+                removedAny = true;
+            }
+        }
+        if (removedAny) {
+            JOBS.removeIf(job -> job.done);
+        }
+    }
+
     private static void addJob(Process process, String command) {
 
         // Trim first so trailing whitespace after '&' doesn't hide it,
@@ -1225,6 +1248,7 @@ public class Main {
         enableRawMode();
 
         while (true) {
+            checkAndPrintFinishedJobs();
             System.out.print(PROMPT);
             System.out.flush();
 
