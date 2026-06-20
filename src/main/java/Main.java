@@ -242,23 +242,36 @@ public class Main {
             }
 
             if (c == '$' && !inSingleQuotes) {
-                int j = i + 1;
-                while (j < input.length()) {
-                    char n = input.charAt(j);
-                    if (Character.isLetterOrDigit(n) || n == '_') {
-                        j++;
-                    } else {
-                        break;
+                if (i + 1 < input.length() && input.charAt(i + 1) == '{') {
+                    int closeBrace = input.indexOf('}', i + 2);
+                    if (closeBrace != -1) {
+                        String varName = input.substring(i + 2, closeBrace);
+                        String val = VARIABLES.get(varName);
+                        if (val != null) {
+                            current.append(val);
+                        }
+                        i = closeBrace;
+                        continue;
                     }
-                }
-                if (j > i + 1) {
-                    String varName = input.substring(i + 1, j);
-                    String val = VARIABLES.get(varName);
-                    if (val != null) {
-                        current.append(val);
+                } else {
+                    int j = i + 1;
+                    while (j < input.length()) {
+                        char n = input.charAt(j);
+                        if (Character.isLetterOrDigit(n) || n == '_') {
+                            j++;
+                        } else {
+                            break;
+                        }
                     }
-                    i = j - 1;
-                    continue;
+                    if (j > i + 1) {
+                        String varName = input.substring(i + 1, j);
+                        String val = VARIABLES.get(varName);
+                        if (val != null) {
+                            current.append(val);
+                        }
+                        i = j - 1;
+                        continue;
+                    }
                 }
             }
 
