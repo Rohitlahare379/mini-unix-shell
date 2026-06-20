@@ -376,6 +376,7 @@ public class Main {
         }
 
         if (command.equals("exit")) {
+            saveHistoryToFile();
             restoreTerminal();
             System.exit(0);
         }
@@ -1490,6 +1491,23 @@ public class Main {
             executeCommand(input);
         }
 
+        saveHistoryToFile();
         restoreTerminal();
+    }
+
+    private static void saveHistoryToFile() {
+        String histFile = System.getenv("HISTFILE");
+        if (histFile != null) {
+            try {
+                Path path = Paths.get(histFile);
+                List<String> newHistory = HISTORY.subList(lastAppendedHistoryIndex, HISTORY.size());
+                if (!newHistory.isEmpty()) {
+                    Files.write(path, newHistory, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                    lastAppendedHistoryIndex = HISTORY.size();
+                }
+            } catch (Exception e) {
+                // ignore
+            }
+        }
     }
 }
