@@ -26,6 +26,7 @@ public class Main {
             new HashMap<>();
     private static final List<Job> JOBS = new ArrayList<>();
     private static final List<String> HISTORY = new ArrayList<>();
+    private static int lastAppendedHistoryIndex = 0;
 
     private static Path currentDirectory = Paths.get(System.getProperty("user.dir"))
             .toAbsolutePath()
@@ -443,13 +444,16 @@ public class Main {
             String filePath = parts.get(2);
             Path path = currentDirectory.resolve(filePath);
             Files.write(path, HISTORY, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            lastAppendedHistoryIndex = HISTORY.size();
             return;
         }
 
         if (parts.size() >= 3 && parts.get(1).equals("-a")) {
             String filePath = parts.get(2);
             Path path = currentDirectory.resolve(filePath);
-            Files.write(path, HISTORY, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            List<String> newHistory = HISTORY.subList(lastAppendedHistoryIndex, HISTORY.size());
+            Files.write(path, newHistory, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            lastAppendedHistoryIndex = HISTORY.size();
             return;
         }
 
@@ -1016,13 +1020,16 @@ public class Main {
                 String filePath = command.get(2);
                 Path path = currentDirectory.resolve(filePath);
                 Files.write(path, HISTORY, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                lastAppendedHistoryIndex = HISTORY.size();
                 return new byte[0];
             }
 
             if (command.size() >= 3 && command.get(1).equals("-a")) {
                 String filePath = command.get(2);
                 Path path = currentDirectory.resolve(filePath);
-                Files.write(path, HISTORY, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                List<String> newHistory = HISTORY.subList(lastAppendedHistoryIndex, HISTORY.size());
+                Files.write(path, newHistory, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                lastAppendedHistoryIndex = HISTORY.size();
                 return new byte[0];
             }
 
