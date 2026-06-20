@@ -767,6 +767,19 @@ public class Main {
 
         List<List<String>> commands = splitPipeline(parts);
 
+        boolean allExternal = true;
+        for (List<String> cmd : commands) {
+            if (cmd.isEmpty() || isPipelineBuiltin(cmd.get(0))) {
+                allExternal = false;
+                break;
+            }
+        }
+
+        if (allExternal) {
+            runExternalPipeline(commands, redirection, background, originalCommand);
+            return;
+        }
+
         Runnable pipelineRunner = () -> {
             try {
                 byte[] input = new byte[0];
@@ -797,6 +810,51 @@ public class Main {
         }
 
         pipelineRunner.run();
+    }
+
+    private static void runExternalPipeline(
+            List<List<String>> commands,
+            Redirection redirection,
+            boolean background,
+            String originalCommand) throws Exception {
+
+        List<ProcessBuilder> builders = new ArrayList<>();
+        for (int i = 0; i < commands.size(); i++) {
+            ProcessBuilder pb = new ProcessBuilder(commands.get(i));
+            pb.directory(currentDirectory.toFile());
+            
+            if (i == 0) {
+                pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+            }
+            if (i == commands.size() - 1) {
+                if (redirection.outputFile != null) {
+                    File out = currentDirectory.resolve(redirection.outputFile).toFile();
+                    pb.redirectOutput(redirection.outputAppend ? ProcessBuilder.Redirect.appendTo(out) : ProcessBuilder.Redirect.to(out));
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                }
+                if (redirection.errorFile != null) {
+                    File err = currentDirectory.resolve(redirection.errorFile).toFile();
+                    pb.redirectError(redirection.errorAppend ? ProcessBuilder.Redirect.appendTo(err) : ProcessBuilder.Redirect.to(err));
+                } else {
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                }
+            } else {
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+            }
+            builders.add(pb);
+        }
+
+        List<Process> processes = ProcessBuilder.startPipeline(builders);
+        Process lastProcess = processes.get(processes.size() - 1);
+        
+        if (!background) {
+            for (Process p : processes) {
+                p.waitFor();
+            }
+        } else {
+            addJob(lastProcess, originalCommand);
+        }
     }
 
     private static List<List<String>> splitPipeline(List<String> parts) {
